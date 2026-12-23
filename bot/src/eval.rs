@@ -39,6 +39,9 @@ const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5];
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
 const NEW_COMPANY_REVENUE: [f64; 7] = [60.0, 120.0, 150.0, 220.0, 250.0, 250.0, 230.0];
+/// A share of a company not yet parred (the major's and Belge's from the setup, Nord's from
+/// its minor) is worth the par its president will choose, at most 100 (rules 5.3).
+const PAR_GUESS: f64 = 100.0;
 
 /// The 6 train starts phase Red, which closes the privates; the D starts Purple, which
 /// closes SQG and ends the game a set later.
@@ -542,19 +545,24 @@ fn bid_value(s: &State, o: &Outlook, co: usize, price: f64) -> f64 {
     if co == NMINORS as usize {
         // it brings a Nord share
         let nord = NORD as usize;
-        let at = if s.corps[nord].has_price {
+        let at = if s.corps[nord].ipoed {
             s.price(nord) as f64
         } else {
-            100.0
+            PAR_GUESS
         };
         v += at + o.per_share[nord];
     }
+    v + certificate_to_come(s, o, co)
+}
+
+/// A major shareholding private hands over its company's president's certificate only when
+/// the owner chooses the par (rules 5.3). Until then it is the owner's all the same.
+fn certificate_to_come(s: &State, o: &Outlook, co: usize) -> f64 {
     let major = COMPANY_MAJOR[co];
-    if major != NONE {
-        // the president's certificate, parred by the buyer
-        v += 2.0 * (100.0 + o.per_share[major as usize]);
+    if major == NONE || s.corps[major as usize].ipoed {
+        return 0.0;
     }
-    v
+    2.0 * (PAR_GUESS + o.per_share[major as usize])
 }
 
 /// Each player's unweighted part values. A finished game counts actual worth only.
@@ -572,10 +580,18 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
         let mut income: f64 = (0..NCORPS)
             .map(|c| s.num_shares(p, c) as f64 * o.per_share[c])
             .sum();
+        // `worth` counts these shares at nothing until the par is chosen. A bid credits them
+        // at PAR_GUESS (`bid_value`), so winning must keep that, or settling the auction,
+        // between the win and the par, looks like losing the shares, and nobody buys.
+        for c in 0..NCORPS {
+            if !s.corps[c].ipoed {
+                income += s.num_shares(p, c) as f64 * PAR_GUESS;
+            }
+        }
         for co in 0..NCOMPANIES {
             let x = &s.companies[co];
             if x.owner as usize == p && !x.closed {
-                income += o.private[co];
+                income += o.private[co] + certificate_to_come(s, &o, co);
             }
         }
         row[INCOME] = income;

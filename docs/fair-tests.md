@@ -121,3 +121,26 @@ The win rates moved by less than their errors. The stalls left are all games tha
 long, 10 to 13 deals in 100 when one side plays without income or price, and none when both
 sides play the base bot. That is still above the 1% the spec allows. They may be auction
 passing.
+
+## Settling the auction
+
+Most of the long games against the bot without income never left the auction. The base bot
+counted a bid on a major's shareholding as if the major were parred at 100, but once it won,
+the president's certificate stayed with the private until the par was chosen, and the setup
+shares counted nothing until then. Buying the cheapest private, which settles the waiting
+bids, looked like losing about 270, so it passed. Its rivals without income had all their
+money in bids and could only pass. Now a share not yet parred, and a certificate still to
+come, count at 100 either way. Against the old behaviour (a switch since removed):
+
+    fairtest --a base --b base,old_auction=1 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base old_auction=1 beam=8 noise=0.002 salt=0   commit 5d22b53 (dirty)
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     32.5% ± 1.0   even 33.3%   by seat 42.7 31.2 23.6
+    share   33.3% ± 0.1
+    margin  -1294 ± 76
+    ended   450: 544  bankrupt: 0  last set: 53   moves 1055   stalled deals 1
+    stalled games: 0 with no legal moves, 3 too long
+
+No stronger, and kept as a fix: in the first 40 deals against the bot without income, the
+games stuck in the auction went from 5 to 1. The one left is the bot without income holding
+the only free cash and seeing no value in the cheapest private.
