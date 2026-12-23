@@ -36,6 +36,10 @@ def slices(list) = "[#{list.map { |x| "&#{x.inspect}" }.join(', ')}]"
 
 def rust_tile(t, count)
   raise "#{t.name}: junctions are not supported" if t.junction
+  # the graph and router below assume plain track: no terminal paths, lanes or optional stops
+  raise "#{t.name}: terminal paths are not supported" if t.paths.any?(&:terminal?)
+  raise "#{t.name}: lanes are not supported" if t.paths.any? { |p| p.lanes != [[1, 0], [1, 0]] }
+  raise "#{t.name}: optional stops are not supported" if t.nodes.any? { |n| n.route != :mandatory }
 
   cities = t.cities.map { |c| "City { revenue: #{revenue_levels(c)}, slots: #{c.normal_slots} }" }
   towns = t.towns.map { |c| revenue_levels(c).to_s }
@@ -107,6 +111,12 @@ end
 out << '];'
 out << ''
 out << '/// Each hex starts with its own preprinted tile: TILES[LAID_TILES + hex].'
+out << ''
+out << '/// Hexes in the engine\'s own order (Game#hexes). The graph walks token cities in this'
+out << '/// order, and which walk finds a path first decides whether a company must buy a train.'
+out << "pub const HEX_ORDER: [u8; #{hexes.size}] = ["
+game.hexes.each_slice(19) { |s| out << "    #{s.map { |h| hex_index[h.id] }.join(', ')}," }
+out << '];'
 out << ''
 market = G::MARKET
 out << '/// Share prices by row and column; 0 where there is no space.'
@@ -196,6 +206,20 @@ end
 lrc = companies.find { |c| c[:sym] == 'LRC' }[:abilities].find { |a| a[:type] == 'tile_lay' }
 out << "pub const LRC_TILES: [u8; #{lrc[:tiles].size}] = #{lrc[:tiles].map { |x| tile_index.fetch(x) }};"
 out << "pub const LRC_COST: u16 = #{lrc[:cost]};"
+ability_hex = lambda do |type|
+  companies.map do |c|
+    list = (c[:abilities] || []).find { |a| a[:type] == type }&.dig(:hexes) || []
+    raise "#{c[:sym]}: #{type} over several hexes" if list.size > 1
+
+    list.empty? ? 'NONE' : hex_index.fetch(list.first)
+  end
+end
+out << '/// the hex a private blocks while a player owns it, or NONE'
+out << "pub const COMPANY_BLOCKS: [u8; #{companies.size}] = [#{ability_hex.call('blocks_hexes').join(', ')}];"
+out << '/// the hex a private lets its owning company build in without a connection, or NONE'
+out << "pub const COMPANY_TELEPORT: [u8; #{companies.size}] = [#{ability_hex.call('teleport').join(', ')}];"
+out << '/// the hex where a private may place its owner\'s token, or NONE'
+out << "pub const COMPANY_TOKEN: [u8; #{companies.size}] = [#{ability_hex.call('token').join(', ')}];"
 tele = companies.find { |c| c[:sym] == 'SAC' }[:abilities].find { |a| a[:type] == 'teleport' }
 out << "pub const TELEPORT_TILES: [u8; #{tele[:tiles].size}] = #{tele[:tiles].map { |x| tile_index.fetch(x) }};"
 out << "pub const FERRY_MARKERS: u8 = #{game.hex_by_id(G::LONDON_BONUS_FERRY_SUPPLY_HEX).tile.icons.count { |i| i.name == G::FERRY_MARKER_ICON }};"

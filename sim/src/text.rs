@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use crate::data::*;
+use crate::operating::Ent;
 use crate::state::*;
 
 impl State {
@@ -13,10 +14,10 @@ impl State {
         let _ = writeln!(o, "phase {}", PHASE_NAMES[self.phase as usize]);
         if !self.finished {
             let (who, kind) = self.turn_of();
-            let who = if self.round == Round::Operating && kind != "home_choice" {
-                CORP_NAMES[who].to_string()
-            } else {
-                name(who).to_string()
+            let who = match who {
+                Ent::Corp(c) => CORP_NAMES[c],
+                Ent::Company(co) => COMPANY_NAMES[co],
+                Ent::Player(p) => name(p),
             };
             let _ = writeln!(o, "turn {who} {kind}");
         }
@@ -121,17 +122,17 @@ impl State {
     }
 
     /// Who acts and the kind of decision.
-    pub fn turn_of(&self) -> (usize, &'static str) {
+    pub fn turn_of(&self) -> (Ent, &'static str) {
         match self.round {
             Round::Auction => (
-                self.auction_entity(),
+                Ent::Player(self.auction_entity()),
                 if self.npending_par > 0 {
                     "open"
                 } else {
                     "auction"
                 },
             ),
-            Round::Stock => (self.stock_entity(), "stock"),
+            Round::Stock => (Ent::Player(self.stock_entity()), "stock"),
             Round::Operating => self.operating_turn(),
         }
     }

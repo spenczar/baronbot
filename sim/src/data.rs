@@ -2045,6 +2045,15 @@ pub const NEIGHBORS: [[u8; 6]; 76] = [
 
 /// Each hex starts with its own preprinted tile: TILES[LAID_TILES + hex].
 
+/// Hexes in the engine's own order (Game#hexes). The graph walks token cities in this
+/// order, and which walk finds a path first decides whether a company must buy a train.
+pub const HEX_ORDER: [u8; 76] = [
+    14, 16, 17, 24, 39, 41, 44, 48, 60, 61, 69, 70, 72, 5, 13, 32, 34, 42, 63, 8, 52, 68, 6, 9, 23,
+    26, 29, 30, 31, 33, 35, 38, 53, 62, 66, 43, 56, 10, 11, 15, 18, 19, 25, 27, 28, 36, 37, 45, 46,
+    47, 51, 54, 55, 64, 65, 73, 50, 71, 0, 2, 7, 12, 20, 22, 40, 49, 57, 58, 59, 74, 3, 4, 1, 21,
+    67, 75,
+];
+
 /// Share prices by row and column; 0 where there is no space.
 pub const MARKET: [[u16; 14]; 11] = [
     [
@@ -2187,6 +2196,18 @@ pub const GREEN_CITY_15_TILE: u8 = 19;
 pub const GREEN_CITY_619_TILE: u8 = 34;
 pub const LRC_TILES: [u8; 13] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 pub const LRC_COST: u16 = 60;
+/// the hex a private blocks while a player owns it, or NONE
+pub const COMPANY_BLOCKS: [u8; 13] = [
+    73, NONE, 66, 30, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE,
+];
+/// the hex a private lets its owning company build in without a connection, or NONE
+pub const COMPANY_TELEPORT: [u8; 13] = [
+    NONE, NONE, 66, 30, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE,
+];
+/// the hex where a private may place its owner's token, or NONE
+pub const COMPANY_TOKEN: [u8; 13] = [
+    NONE, NONE, NONE, NONE, NONE, 4, NONE, NONE, NONE, NONE, NONE, NONE, NONE,
+];
 pub const TELEPORT_TILES: [u8; 4] = [8, 18, 19, 34];
 pub const FERRY_MARKERS: u8 = 4;
 pub const FERRY_MARKER_COST: u16 = 80;

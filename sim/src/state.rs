@@ -73,9 +73,13 @@ pub struct Corp {
     pub pres: u8,
     /// a late company's home, once chosen
     pub home: u8,
-    /// trains owned, by kind
+    /// trains owned, by kind, in the order bought
     pub trains: [u8; 4],
     pub ntrains: u8,
+    /// which copy of its kind each train is (Train#index), which decides the one sold
+    pub tidx: [u8; 4],
+    /// bit i: trains[i] has run this operating round
+    pub ran: u8,
     /// each token's hex and city once placed (NONE before), and its price
     pub tok_hex: [u8; 5],
     pub tok_city: [u8; 5],
@@ -91,23 +95,66 @@ pub struct Company {
     pub closed: bool,
     /// the cheapest private's price falls while nobody buys in the auction
     pub discount: u8,
+    /// its special ability (LRC's lay, a teleport, LS's token): UNUSED, USED or GONE
+    pub ability: u8,
 }
+
+pub const UNUSED: u8 = 0;
+pub const USED: u8 = 1;
+pub const GONE: u8 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct HexState {
     pub tile: u8,
     pub rot: u8,
     /// tokens by city and slot: a corporation or NONE
-    pub tokens: [[u8; 3]; 2],
-    /// city reservations by slot position, as the engine's arrays
-    pub res: [[u8; 3]; 2],
+    pub tokens: [[u8; 4]; 2],
+    /// slots in each city: the tile's, plus any a token was squeezed into
+    pub nslots: [u8; 2],
+    /// city reservations by slot position, as the engine's arrays, and their lengths
+    pub res: [[u8; 4]; 2],
+    pub nres: [u8; 2],
     /// reservations for the whole tile, before a company picks a city
     pub tile_res: [u8; 2],
+}
+
+/// A token waiting for its city: whose, where, and which of the company's tokens.
+#[derive(Clone, Copy, Debug)]
+pub struct Pending {
+    pub corp: u8,
+    pub hex: u8,
+    pub token: u8,
+}
+
+/// What one company's operating turn has done so far (the steps' round state).
+#[derive(Clone, Copy, Debug)]
+pub struct Turn {
+    /// bit per step that has passed (operating.rs numbers the steps)
+    pub passed: u32,
+    /// tiles laid, whether one was an upgrade, and where
+    pub laid: u8,
+    pub upgraded: bool,
+    pub laid_hexes: [u8; 4],
+    pub tokened: bool,
+    /// the revenue run this turn, if the company ran
+    pub ran: bool,
+    pub revenue: u16,
+    /// tokens waiting for a city, placed by the home token step
+    pub pending: [Pending; 2],
+    pub npending: u8,
+    /// a teleport private that has just laid track and may place a token
+    pub teleported: u8,
+    /// a train was traded in this turn
+    pub exchanged: bool,
+    /// price of the last share the president sold to buy a train, or 0
+    pub sold_price: u16,
 }
 
 #[derive(Clone, Copy)]
 pub struct State {
     pub nplayers: u8,
+    /// the French company whose president's certificate starts in a private
+    pub major: u8,
     pub players: [Player; MAX_PLAYERS],
     /// game.players: the player order, which rotates and is reordered
     pub order: [u8; MAX_PLAYERS],
@@ -155,6 +202,58 @@ pub struct State {
     pub bought_count: u8,
     /// a late company just parred that must choose its home
     pub pending_home: u8,
+
+    // operating rounds
+    pub or: Turn,
+    /// tokens lifted off a city that split into two, waiting to go back: G1894's saved tokens
+    pub saved: [Pending; 4],
+    pub nsaved: u8,
+    pub saved_hex: u8,
+    /// ferry markers left at A12
+    pub ferries: u8,
+    /// D trains sold so far: they never run out, so the depot count says nothing
+    pub d_sold: u8,
+    /// a D train was bought: the next set of operating rounds is the last
+    pub last_set: bool,
+    /// in the last set, track and token steps are skipped
+    pub skip_track: bool,
+    /// the turn after which the game ends, once the last phase starts
+    pub final_turn: u8,
+    /// what Engine::Graph has cached, which the engine trusts even when out of date
+    pub cache: crate::cache::GraphCache,
+}
+
+impl Pending {
+    pub const NONE: Pending = Pending {
+        corp: NONE,
+        hex: NONE,
+        token: NONE,
+    };
+}
+
+impl Turn {
+    pub const fn new() -> Turn {
+        Turn {
+            passed: 0,
+            laid: 0,
+            upgraded: false,
+            laid_hexes: [NONE; 4],
+            tokened: false,
+            ran: false,
+            revenue: 0,
+            pending: [Pending::NONE; 2],
+            npending: 0,
+            teleported: NONE,
+            exchanged: false,
+            sold_price: 0,
+        }
+    }
+}
+
+impl Default for Turn {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 pub struct Setup {
@@ -214,6 +313,8 @@ impl State {
             home: NONE,
             trains: [NONE; 4],
             ntrains: 0,
+            tidx: [0; 4],
+            ran: 0,
             tok_hex: [NONE; 5],
             tok_city: [0; 5],
             tok_price: [0; 5],
@@ -224,15 +325,22 @@ impl State {
         let mut hexes = [HexState {
             tile: 0,
             rot: 0,
-            tokens: [[NONE; 3]; 2],
-            res: [[NONE; 3]; 2],
+            tokens: [[NONE; 4]; 2],
+            nslots: [0; 2],
+            res: [[NONE; 4]; 2],
+            nres: [0; 2],
             tile_res: [NONE; 2],
         }; NHEXES];
         for (h, hs) in hexes.iter_mut().enumerate() {
-            hs.tile = map::preprinted(h) as u8;
+            let t = map::preprinted(h);
+            hs.tile = t as u8;
+            for (i, city) in TILES[t].cities.iter().enumerate() {
+                hs.nslots[i] = city.slots;
+            }
         }
         let mut s = State {
             nplayers: n as u8,
+            major: setup.major,
             players: [player; MAX_PLAYERS],
             order: [0, 1, 2, 3],
             corps: [corp; NCORPS],
@@ -240,6 +348,7 @@ impl State {
                 owner: NONE,
                 closed: false,
                 discount: 0,
+                ability: UNUSED,
             }; NCOMPANIES],
             hexes,
             supply: [0; LAID_TILES],
@@ -270,6 +379,16 @@ impl State {
             bought_corp: NONE,
             bought_count: 0,
             pending_home: NONE,
+            or: Turn::new(),
+            saved: [Pending::NONE; 4],
+            nsaved: 0,
+            saved_hex: NONE,
+            ferries: FERRY_MARKERS,
+            d_sold: 0,
+            last_set: false,
+            skip_track: false,
+            final_turn: 0,
+            cache: crate::cache::GraphCache::new(),
         };
         for (c, prices) in CORP_TOKENS.iter().enumerate() {
             s.corps[c].ntokens = prices.len() as u8;
@@ -282,7 +401,7 @@ impl State {
         // except Paris, where PLM reserves the first
         for (c, homes) in CORP_HOMES.iter().enumerate() {
             for &h in homes.iter() {
-                s.hexes[h as usize].res[0][0] = c as u8;
+                s.insert_reservation(h as usize, 0, 0, c);
             }
         }
         // G1894::Game#setup: the other French major shareholdings and teleports close
@@ -656,41 +775,62 @@ impl State {
     }
 
     pub fn slots(&self, h: usize, i: usize) -> usize {
-        TILES[self.hexes[h].tile as usize].cities[i].slots as usize
+        self.hexes[h].nslots[i] as usize
+    }
+
+    fn reservation(&self, h: usize, i: usize, j: usize) -> u8 {
+        let hs = &self.hexes[h];
+        if j < hs.nres[i] as usize {
+            hs.res[i][j]
+        } else {
+            NONE
+        }
+    }
+
+    /// City#find_reservation.
+    pub fn find_reservation(&self, h: usize, i: usize, c: usize) -> Option<usize> {
+        let hs = &self.hexes[h];
+        hs.res[i][..hs.nres[i] as usize]
+            .iter()
+            .position(|&x| x == c as u8)
+    }
+
+    /// The first slot neither tokened nor reserved.
+    fn open_slot(&self, h: usize, i: usize) -> Option<usize> {
+        (0..self.slots(h, i))
+            .find(|&j| self.hexes[h].tokens[i][j] == NONE && self.reservation(h, i, j) == NONE)
     }
 
     /// City#get_slot: the company's reserved slot, or the first slot neither tokened nor
     /// reserved.
     pub fn get_slot(&self, h: usize, i: usize, c: usize) -> Option<usize> {
-        let hs = &self.hexes[h];
-        if let Some(r) = hs.res[i].iter().position(|&x| x == c as u8) {
-            return Some(r);
-        }
-        (0..self.slots(h, i)).find(|&j| hs.tokens[i][j] == NONE && hs.res[i][j] == NONE)
+        self.find_reservation(h, i, c)
+            .or_else(|| self.open_slot(h, i))
+    }
+
+    /// City#get_slot with cheater: the first open slot, or a new one past the end.
+    pub fn cheater_slot(&self, h: usize, i: usize) -> usize {
+        self.open_slot(h, i).unwrap_or(self.slots(h, i))
     }
 
     pub fn tokened_by(&self, h: usize, i: usize, c: usize) -> bool {
-        self.hexes[h].tokens[i].contains(&(c as u8))
+        self.hexes[h].tokens[i][..self.slots(h, i)].contains(&(c as u8))
     }
 
     /// City#available_slots.
     pub fn available_slots(&self, h: usize, i: usize) -> usize {
-        let hs = &self.hexes[h];
         (0..self.slots(h, i))
-            .filter(|&j| hs.tokens[i][j] == NONE && hs.res[i][j] == NONE)
+            .filter(|&j| self.hexes[h].tokens[i][j] == NONE && self.reservation(h, i, j) == NONE)
             .count()
     }
 
     /// Tile#token_blocked_by_reservation? (reservations never block outright here).
     pub fn blocked_by_reservation(&self, h: usize, c: usize) -> bool {
-        let others = self.hexes[h]
-            .tile_res
-            .iter()
-            .filter(|&&x| x != NONE && x != c as u8)
-            .count();
-        if self.hexes[h].tile_res.iter().all(|&x| x == NONE) {
+        let tr = &self.hexes[h].tile_res;
+        if tr.iter().all(|&x| x == NONE) {
             return false;
         }
+        let others = tr.iter().filter(|&&x| x != NONE && x != c as u8).count();
         others
             >= self
                 .cities(h)
@@ -700,27 +840,79 @@ impl State {
 
     /// City#tokenable? with free: true and the company's unused tokens.
     pub fn city_tokenable_free(&self, h: usize, i: usize, c: usize) -> bool {
-        if !self.has_unused_token(c) || self.get_slot(h, i, c).is_none() {
+        self.has_unused_token(c) && self.tokenable_with(h, i, c)
+    }
+
+    /// City#tokenable? for one token the company holds, ignoring its price.
+    pub fn tokenable_with(&self, h: usize, i: usize, c: usize) -> bool {
+        if self.get_slot(h, i, c).is_none() {
             return false;
         }
         if self.cities(h).any(|j| self.tokened_by(h, j, c)) {
             return false;
         }
-        self.hexes[h].res[i].contains(&(c as u8)) || !self.blocked_by_reservation(h, c)
+        self.find_reservation(h, i, c).is_some() || !self.blocked_by_reservation(h, c)
     }
 
     pub fn has_unused_token(&self, c: usize) -> bool {
-        let k = &self.corps[c];
-        k.tok_hex[..k.ntokens as usize].contains(&NONE)
+        self.next_token(c).is_some()
     }
 
-    /// City#add_reservation! at a slot: the engine inserts, shifting later entries.
+    /// Operator#next_token: the first token not on the map.
+    pub fn next_token(&self, c: usize) -> Option<usize> {
+        let k = &self.corps[c];
+        k.tok_hex[..k.ntokens as usize]
+            .iter()
+            .position(|&x| x == NONE)
+    }
+
+    /// City#add_reservation! at a slot: Array#insert, which shifts later entries and pads
+    /// with nil past the end.
     pub fn insert_reservation(&mut self, h: usize, i: usize, slot: usize, c: usize) {
-        let r = &mut self.hexes[h].res[i];
-        for j in (slot + 1..3).rev() {
-            r[j] = r[j - 1];
+        let hs = &mut self.hexes[h];
+        let n = hs.nres[i] as usize;
+        if slot >= n {
+            hs.res[i][n..slot].fill(NONE);
+            hs.res[i][slot] = c as u8;
+            hs.nres[i] = slot as u8 + 1;
+        } else {
+            for j in (slot + 1..=n).rev() {
+                hs.res[i][j] = hs.res[i][j - 1];
+            }
+            hs.res[i][slot] = c as u8;
+            hs.nres[i] = n as u8 + 1;
         }
-        r[slot] = c as u8;
+    }
+
+    /// City#add_reservation! without a slot: appended.
+    pub fn push_reservation(&mut self, h: usize, i: usize, c: usize) {
+        let n = self.hexes[h].nres[i] as usize;
+        self.insert_reservation(h, i, n, c);
+    }
+
+    /// City#remove_reservation!: the entry becomes nil, keeping the array's length.
+    pub fn remove_reservation(&mut self, h: usize, i: usize, c: usize) {
+        if let Some(j) = self.find_reservation(h, i, c) {
+            self.hexes[h].res[i][j] = NONE;
+        }
+    }
+
+    /// Tile#reservations.delete.
+    pub fn remove_tile_reservation(&mut self, h: usize, c: usize) {
+        let tr = &mut self.hexes[h].tile_res;
+        let kept: Vec<u8> = tr
+            .iter()
+            .copied()
+            .filter(|&x| x != NONE && x != c as u8)
+            .collect();
+        *tr = [NONE; 2];
+        tr[..kept.len()].copy_from_slice(&kept);
+    }
+
+    pub fn push_tile_reservation(&mut self, h: usize, c: usize) {
+        let tr = &mut self.hexes[h].tile_res;
+        let k = tr.iter().position(|&x| x == NONE).unwrap();
+        tr[k] = c as u8;
     }
 
     /// Tile#add_reservation!(entity, city, nil, reserve_city).
@@ -732,13 +924,12 @@ impl State {
             city
         };
         if let Some(i) = city
-            && let Some(slot) = self.get_slot(h, i, c) {
-                self.insert_reservation(h, i, slot, c);
-                return;
-            }
-        let tr = &mut self.hexes[h].tile_res;
-        let k = tr.iter().position(|&x| x == NONE).unwrap();
-        tr[k] = c as u8;
+            && let Some(slot) = self.get_slot(h, i, c)
+        {
+            self.insert_reservation(h, i, slot, c);
+            return;
+        }
+        self.push_tile_reservation(h, c);
     }
 
     /// G1894::Game#late_corporation_home_hex.
@@ -760,9 +951,15 @@ impl State {
         }
     }
 
-    /// City#tokenable? paying for the next token.
+    /// City#tokenable? paying for the cheapest unused token.
     pub fn city_tokenable(&self, h: usize, i: usize, c: usize) -> bool {
-        self.city_tokenable_free(h, i, c)
+        match self.next_token(c) {
+            Some(t) => {
+                self.corps[c].tok_price[t] as i32 <= self.corps[c].cash
+                    && self.tokenable_with(h, i, c)
+            }
+            None => false,
+        }
     }
 }
 

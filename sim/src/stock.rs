@@ -114,6 +114,11 @@ impl State {
             self.order = order;
         }
         self.ors = PHASE_ORS[self.phase as usize];
+        // G1894::Game#next_round!: after a D, the set after the next stock round is the last,
+        // and it skips track and tokens
+        if self.last_set {
+            self.skip_track = true;
+        }
         self.start_operating(1);
     }
 
