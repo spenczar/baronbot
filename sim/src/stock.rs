@@ -350,7 +350,11 @@ impl State {
         }
     }
 
-    /// G1894::Game#late_corporation_possible_home_hexes.
+    /// G1894::Game#late_corporation_possible_home_hexes, except that a home of a company
+    /// that has not yet operated is never offered. Rules 11.3.3 exclude it; the engine checks
+    /// only the tile's reservations, which miss a home reserved in a city, so LB could
+    /// choose AG's D15 before AG ran, and once both cities there filled, LB had nowhere to
+    /// put its home token and the game could not go on.
     pub(crate) fn home_choices(&self, c: usize) -> Vec<usize> {
         let list: &[u8] = if c as u8 == LF {
             &FRENCH_LATE_CORPORATIONS_HOME_HEXES
@@ -362,6 +366,7 @@ impl State {
             .map(|&h| h as usize)
             .filter(|&h| {
                 self.hexes[h].tile_res[0] == NONE
+                    && !self.home_of_one_yet_to_operate(h, c)
                     && self.cities(h).any(|i| self.city_tokenable_free(h, i, c))
             })
             .collect();
@@ -371,5 +376,14 @@ impl State {
             .filter(|&h| TILES[self.hexes[h].tile as usize].color == 0)
             .collect();
         if white.is_empty() { ok } else { white }
+    }
+
+    /// Whether `h` is a home of a company other than `c` that has not yet operated.
+    fn home_of_one_yet_to_operate(&self, h: usize, c: usize) -> bool {
+        (0..NCORPS).any(|d| {
+            d != c
+                && !self.corps[d].operated
+                && (CORP_HOMES[d].contains(&(h as u8)) || self.corps[d].home == h as u8)
+        })
     }
 }

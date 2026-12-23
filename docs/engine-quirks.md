@@ -50,10 +50,28 @@ If both home cities of Ouest, Nord or CFOR are brown before the company first op
 `place_home_token_brown_tile` takes the company's next unused token for each, and that is
 the same token both times, because the first has not gone down yet. Once it is placed, the
 other home waits for a token that is already down, and the game cannot go on. In
-`random-63`, Nord's token goes straight onto the city reserved for it on G14, and D9 waits.
+`random-1002707`, Nord's token goes straight onto the city reserved for it on D9, and G14
+waits.
 
 Rules 7.3.1 put a marker in any empty station location on each home hexagon, so the
 simulator gives each home its own token, and the company picks a city on each home that
 waits for one. The change reached only the last position of games that stopped there: 62 of
 the 10,000 random games, 9 of 1,000 bot games and one game in `traces/random.txt.gz`. The
 test `two_brown_homes_get_a_token_each` pins it.
+
+## Late homes on a home yet to operate (not copied)
+
+When LF or LB is parred, its president chooses its home. Rules 11.3.3 allow only a hex that
+"is not a home hexagon of another public company that has not yet operated".
+`late_corporation_possible_home_hexes` checks only the tile's reservations, which miss a
+home reserved in a city, so the site offers such hexes: Paris before PLM has run, or AG's
+D15 before AG has. In one bot game against random players LB chose D15, Ouest tokened one
+of its two cities, AG's home token took the other, and LB had nowhere to put its home token.
+
+The simulator does not offer a home of a company that has not yet operated, Paris included.
+Legal moves changed at 1,074 positions in 1,051 of the 10,000 random games, and 153 games
+were cut where a random player had chosen such a home; in 1,000 bot games, 190 positions in
+171 games, 48 cut; in the self-play games, 25 positions in 24 games, 5 cut; in
+`traces/random.txt.gz`, 10 positions in 10 games, `random-63` cut. Two human games had LF
+choose Paris before PLM operated and no longer import (`docs/human-games.md`). The test
+`a_late_home_is_never_a_home_of_one_yet_to_operate` pins it.

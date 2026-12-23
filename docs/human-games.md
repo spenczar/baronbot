@@ -33,5 +33,6 @@ trace stops just before it with `end`. The importer still checks the final worth
 
 - 271217 and 273957 end before the setup shows: they replay under several setups, and the
   importer cannot tell which one the seed drew. They are one position each and of no use.
-
-None has failed to replay.
+- 271320 (move 213) and 273444 (move 395): LF chose Paris for its home before PLM had
+  operated. The site allows it, but rules 11.3.3 do not, and neither does the simulator
+  (`docs/engine-quirks.md`).

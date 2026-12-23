@@ -54,23 +54,29 @@ fn a_late_home_closes_the_token_step_at_once() {
     assert!(!legal(&s).iter().any(|m| m.starts_with("token")));
 }
 
-/// Both of Nord's homes are brown when it first operates. G14 has a city reserved for it,
-/// so a token goes straight there, while D9 waits for Nord to pick a city.
+/// Both of Nord's homes are brown when it first operates. One has a city reserved for it,
+/// so a token goes straight there, while G14 waits for Nord to pick a city.
 /// G1894::Game#place_home_token_brown_tile (engine/lib/engine/game/g_1894/game.rb) takes
 /// the company's next unused token for each, which is the same token both times: it goes
-/// on G14, D9 waits for a token that is already down, and the engine cannot go on. Here
-/// each home gets its own token, as rules 7.3.1 say: a marker on each home hexagon.
+/// on the reserved city, G14 waits for a token that is already down, and the engine cannot
+/// go on. Here each home gets its own token, as rules 7.3.1 say: a marker on each home
+/// hexagon.
 #[test]
 fn two_brown_homes_get_a_token_each() {
-    let mut s = position("traces/random.txt.gz", "random-63", 886);
-    let hex = |name: &str| HEX_NAMES.iter().position(|x| *x == name).unwrap();
+    let file = "sim/tests/games/random-1002707.txt.gz";
+    let mut s = position(file, "random-1002707", 377);
+    let hex = |name: &str| HEX_NAMES.iter().position(|x| *x == name).unwrap() as u8;
     let nord = NORD as usize;
     assert_eq!(s.operator(), nord);
     assert_eq!(s.turn_of().1, "home_token");
-    assert_eq!(legal(&s), ["token D9 0", "token D9 1"]);
-    s.apply(Move::parse("token D9 1").unwrap());
+    assert_eq!(legal(&s), ["token G14 0", "token G14 1"]);
+    s.apply(Move::parse("token G14 0").unwrap());
     assert_ne!(s.turn_of().1, "home_token");
-    assert!(s.tokened_by(hex("G14"), 1, nord) && s.tokened_by(hex("D9"), 1, nord));
+    let down = s.corps[nord].tok_hex;
+    assert!(
+        down.contains(&hex("G14")) && down.contains(&hex("D9")),
+        "{down:?}"
+    );
 }
 
 /// On Paris, G1894::Step::Track#legal_tile_rotation? lets a brown tile through at the one
@@ -147,4 +153,17 @@ fn bids_follow_cash_past_32767() {
     let s = position("sim/tests/games/bot-1-275.txt.gz", "bot-1-275", 2791);
     let moves = legal(&s);
     assert!(moves.iter().any(|m| m == "bid BMS 330..32795"), "{moves:?}");
+}
+
+/// Rules 11.3.3: a late company's home "is not a home hexagon of another public company that
+/// has not yet operated". G1894::Game#late_corporation_possible_home_hexes
+/// (engine/lib/engine/game/g_1894/game.rb) checks only reservations on the tile, which miss
+/// a home reserved in a city, so the site offers Paris before PLM has run, and AG's D15 to
+/// LB before AG has, which can leave LB nowhere to put its home token
+/// (docs/engine-quirks.md). Here PLM has not operated, so LF may not choose Paris (G6).
+#[test]
+fn a_late_home_is_never_a_home_of_one_yet_to_operate() {
+    let s = position("traces/human.txt.gz", "269212", 347);
+    assert!(!s.corps[PLM as usize].operated);
+    assert_eq!(legal(&s), ["home D11", "home E2"]);
 }

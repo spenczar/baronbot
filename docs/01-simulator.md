@@ -181,7 +181,7 @@ simulator treats them as illegal:
 - laying a tile of a color the phase does not allow yet
 - using LRC to lay a tile that does not fit the hex under the normal rules
 
-Two positions break the engine:
+Three positions break the engine:
 
 - A company splits a city that holds its own token, then uses a teleport private before
   choosing a side. The teleport takes the waiting token and the game cannot continue. The
@@ -189,6 +189,10 @@ Two positions break the engine:
 - Nord, Ouest or CFOR first operates after both of its home cities have turned brown. The
   engine queues one token for both cities and cannot go on. The simulator gives each home
   its own token (`docs/engine-quirks.md`); traces written before that stop there.
+- A late company chooses for its home a hex that is home to a company that has not yet
+  operated, which rules 11.3.3 forbid. Once the other company's token and another fill the
+  cities there, the late company has nowhere to put its home token. The simulator does not
+  offer such a home (`docs/engine-quirks.md`).
 
 ## Shape of the code
 
