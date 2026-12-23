@@ -5,7 +5,6 @@ pub mod data;
 pub mod map;
 
 mod auction;
-mod cache;
 mod graph;
 mod moves;
 mod operating;

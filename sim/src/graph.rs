@@ -19,10 +19,6 @@ pub struct Graph {
     pub nodes: [u16; NHEXES],
     /// route_info: some token reaches two stops on its own
     pub route_train_purchase: bool,
-    /// which root's walk found route_train_purchase first, and how many roots there are:
-    /// route_info stops walking there, before it fills the other caches
-    pub route_root: u8,
-    pub roots: u8,
 }
 
 pub const CONNECTED: u8 = 0x80;
@@ -119,8 +115,6 @@ impl State {
                 reachable: 0,
                 nodes: [0; NHEXES],
                 route_train_purchase: false,
-                route_root: NONE,
-                roots: 0,
             },
         };
         let mut roots: Vec<(usize, u8)> = Vec::new();
@@ -134,7 +128,6 @@ impl State {
                 }
             }
         }
-        w.g.roots = roots.len() as u8;
         for k in 0..roots.len() {
             w.visited_nodes = [0; NHEXES];
             for (j, &(h, n)) in roots.iter().enumerate() {
@@ -152,11 +145,35 @@ impl State {
                 let stops: u32 = w.local.iter().map(|x| x.count_ones()).sum();
                 if stops > 1 {
                     w.g.route_train_purchase = true;
-                    w.g.route_root = k as u8;
                 }
             }
         }
         w.g
+    }
+
+    /// Graph#route_info's route_train_purchase. Every stop in 1894 is mandatory, so this is
+    /// also route_available.
+    pub(crate) fn route_info(&self, c: usize) -> bool {
+        self.graph(c).route_train_purchase
+    }
+
+    /// Graph#tokenable_cities, as a bit per city by hex.
+    pub(crate) fn tokenable_cities(&self, c: usize) -> [u8; NHEXES] {
+        let g = self.graph(c);
+        let mut out = [0; NHEXES];
+        for (h, bits) in out.iter_mut().enumerate() {
+            for i in self.cities(h) {
+                if g.nodes[h] & (1 << i) != 0 && self.city_tokenable_free(h, i, c) {
+                    *bits |= 1 << i;
+                }
+            }
+        }
+        out
+    }
+
+    /// Graph#can_token?.
+    pub(crate) fn can_token(&self, c: usize) -> bool {
+        self.tokenable_cities(c).iter().any(|&x| x != 0)
     }
 }
 

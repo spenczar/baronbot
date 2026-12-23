@@ -219,8 +219,6 @@ pub struct State {
     pub skip_track: bool,
     /// the turn after which the game ends, once the last phase starts
     pub final_turn: u8,
-    /// what Engine::Graph has cached, which the engine trusts even when out of date
-    pub cache: crate::cache::GraphCache,
 }
 
 impl Pending {
@@ -388,7 +386,6 @@ impl State {
             last_set: false,
             skip_track: false,
             final_turn: 0,
-            cache: crate::cache::GraphCache::new(),
         };
         for (c, prices) in CORP_TOKENS.iter().enumerate() {
             s.corps[c].ntokens = prices.len() as u8;
@@ -942,8 +939,6 @@ impl State {
     /// G1894::Game#late_corporation_home_hex.
     pub fn set_late_home(&mut self, c: usize, h: usize) {
         self.corps[c].home = h as u8;
-        // the reservation goes down without a graph clear
-        self.ghost(h);
         let color = TILES[self.hexes[h].tile as usize].color;
         if h as u8 == PARIS_HEX {
             self.add_reservation(h, Some(1), true, c);

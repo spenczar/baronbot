@@ -95,7 +95,7 @@ impl State {
         let c = self.operator();
         self.place_home_token(c);
         self.skip_steps();
-        if self.note_active_step().is_none() {
+        if self.active_step().is_none() {
             self.next_entity();
         }
     }
@@ -323,12 +323,41 @@ impl State {
             if !self.step_active(s) {
                 continue;
             }
-            a |= self.step_actions(s, e);
-            if self.blocking(s) {
-                break;
+            let mine = self.step_actions(s, e);
+            a |= mine;
+            if self.step_blocks(s) {
+                let current = if self.step_entity(s) == e {
+                    mine
+                } else {
+                    self.current_actions(s)
+                };
+                if current != 0 {
+                    break;
+                }
             }
         }
         a
+    }
+
+    /// Round::Base#active_step, and #actions_for the entity it waits on, in one pass, so
+    /// that each step asks the graph once.
+    fn active_actions(&self) -> Option<(usize, u32)> {
+        if self.nentities == 0 {
+            return None;
+        }
+        let (s, current) = (0..NSTEPS)
+            .filter(|&s| self.step_active(s) && self.step_blocks(s))
+            .map(|s| (s, self.current_actions(s)))
+            .find(|&(_, a)| a != 0)?;
+        let e = self.step_entity(s);
+        let mut a = current;
+        for t in (0..s).filter(|&t| self.step_active(t)) {
+            // a blocking step before the active one has nothing for its own entity
+            if !(self.step_blocks(t) && self.step_entity(t) == e) {
+                a |= self.step_actions(t, e);
+            }
+        }
+        Some((s, a))
     }
 
     /// Round::Base#skip_steps.
@@ -337,8 +366,6 @@ impl State {
             if !self.step_active(s) || !self.step_blocks(s) {
                 continue;
             }
-            let e = self.step_entity(s);
-            self.note_step(s, e);
             if self.blocking(s) {
                 break;
             }
@@ -347,113 +374,6 @@ impl State {
             } else {
                 self.pass_step(s);
             }
-        }
-    }
-
-    // ---- the questions each position asks the graph (cache.rs) -----------------
-
-    /// The graph questions Step#actions(e) asks for step `s`, filling the caches.
-    fn note_step(&mut self, s: usize, e: Ent) {
-        let op = self.operator();
-        match (s, e) {
-            // SpecialBuy#buyable_items asks can_buy_ferry_marker? of whoever it is given
-            (SPECIAL_BUY, Ent::Corp(c)) => {
-                if self.ferries > 0
-                    && !self.corps[c].ferry
-                    && self.corps[c].cash >= self.ferry_cost(c)
-                {
-                    self.fill_connected(c);
-                }
-            }
-            (TOKEN, Ent::Corp(c)) if c == op && !self.skip_track && self.may_place_token(c) => {
-                self.fill_can_token(c)
-            }
-            (ROUTE, Ent::Corp(c)) if c == op && self.runnable(c) != 0 => self.fill_route_info(c),
-            // Game::Base#must_buy_train?
-            (BUY_TRAIN, Ent::Corp(c)) if c == op && self.corps[c].ntrains == 0 => {
-                self.fill_route_info(c)
-            }
-            _ => {}
-        }
-    }
-
-    /// Round::Base#active_step, filling the caches as it asks.
-    fn note_active_step(&mut self) -> Option<usize> {
-        if self.nentities == 0 {
-            return None;
-        }
-        for s in 0..NSTEPS {
-            if self.step_active(s) && self.step_blocks(s) {
-                let e = self.step_entity(s);
-                self.note_step(s, e);
-                if self.current_actions(s) != 0 {
-                    return Some(s);
-                }
-            }
-        }
-        None
-    }
-
-    /// Round::Base#actions_for, filling the caches as it asks.
-    fn note_actions_for(&mut self, e: Ent) -> u32 {
-        let mut a = 0;
-        for s in 0..NSTEPS {
-            if !self.step_active(s) {
-                continue;
-            }
-            self.note_step(s, e);
-            a |= self.step_actions(s, e);
-            if self.step_blocks(s) {
-                let cur = self.step_entity(s);
-                self.note_step(s, cur);
-                if self.current_actions(s) != 0 {
-                    break;
-                }
-            }
-        }
-        a
-    }
-
-    /// The graph questions Oracle#legal asks here, so that the caches fill as they did
-    /// when the trace was written. Every position in a trace had its moves listed before
-    /// one was played.
-    fn note_queries(&mut self) {
-        let Some(s) = self.note_active_step() else {
-            return;
-        };
-        let e = self.step_entity(s);
-        let can = self.note_actions_for(e);
-        if s == HOME_TOKEN || s == UPDATE_TOKENS {
-            return;
-        }
-        // Oracle#ability for each private the company owns, or the private acting
-        for co in 0..NCOMPANIES {
-            let mine = match e {
-                Ent::Corp(c) => self.companies[co].owner == BY_CORP + c as u8,
-                Ent::Company(x) => x == co,
-                Ent::Player(_) => false,
-            };
-            if !mine {
-                continue;
-            }
-            let a = self.note_actions_for(Ent::Company(co));
-            if a & A_LAY != 0 && matches!(self.special_track(co), Some(Special::TileLay)) {
-                self.fill_connected(self.company_corp(co));
-            }
-        }
-        let Ent::Corp(c) = e else {
-            return;
-        };
-        match s {
-            TRACK if self.tile_lay_allowed().is_some() => self.fill_connected(c),
-            TOKEN if can & A_TOKEN != 0 => {
-                if let Some(tok) = self.next_token(c)
-                    && self.corps[c].tok_price[tok] as i32 <= self.corps[c].cash
-                {
-                    self.fill_tokenable_cities(c);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -482,7 +402,7 @@ impl State {
     // ---- legal moves (Oracle#operating) --------------------------------------
 
     pub(crate) fn operating_legal(&self, buf: &mut Vec<Move>) {
-        let Some(s) = self.active_step() else {
+        let Some((s, can)) = self.active_actions() else {
             return;
         };
         let e = self.step_entity(s);
@@ -490,7 +410,6 @@ impl State {
             self.replace_moves(s, buf);
             return;
         }
-        let can = self.actions_for(e);
         if let Ent::Corp(c) = e {
             if can & A_SPECIAL_BUY != 0 && self.can_buy_ferry(c) {
                 buf.push(Move::new(Kind::Ferry, 0, 0, 0));
@@ -520,13 +439,13 @@ impl State {
                     }
                 }
                 TRACK => self.lay_moves(c, buf),
-                TOKEN => self.token_moves(c, buf),
+                TOKEN => self.token_moves(c, can, buf),
                 ROUTE => buf.push(Move::new(Kind::Run, 0, 0, 0).range(0, self.best_revenue(c))),
                 DIVIDEND => {
                     buf.push(Move::new(Kind::Pay, 0, 0, 0));
                     buf.push(Move::new(Kind::Hold, 0, 0, 0));
                 }
-                BUY_TRAIN => self.train_moves(c, buf),
+                BUY_TRAIN => self.train_moves(c, can, buf),
                 DISCARD => {
                     let k = &self.corps[c];
                     let mut seen = 0u32;
@@ -584,7 +503,7 @@ impl State {
         if can & A_LAY != 0 {
             match self.special_track(co) {
                 Some(Special::TileLay) => {
-                    let g = self.connected(corp);
+                    let g = self.graph(corp);
                     for (h, &edges) in g.hexes.iter().enumerate() {
                         if edges & CONNECTED == 0 || self.blocked_hex(h, Ent::Company(co)) {
                             continue;
@@ -668,7 +587,7 @@ impl State {
         let Some((lay, upgrade, no_reuse)) = self.tile_lay_allowed() else {
             return;
         };
-        let g = self.connected(c);
+        let g = self.graph(c);
         for (h, &edges) in g.hexes.iter().enumerate() {
             if edges & CONNECTED == 0 {
                 continue;
@@ -697,8 +616,8 @@ impl State {
         }
     }
 
-    fn token_moves(&self, c: usize, buf: &mut Vec<Move>) {
-        if self.actions_for(Ent::Corp(c)) & A_TOKEN == 0 {
+    fn token_moves(&self, c: usize, can: u32, buf: &mut Vec<Move>) {
+        if can & A_TOKEN == 0 {
             return;
         }
         let Some(tok) = self.next_token(c) else {
@@ -718,9 +637,7 @@ impl State {
                 continue;
             }
             for i in self.cities(h) {
-                // the cached list can be stale, and Tokener#place_token checks the city
-                // afresh (docs/engine-quirks.md)
-                if cities[h] & (1 << i) != 0 && self.city_tokenable_free(h, i, c) {
+                if cities[h] & (1 << i) != 0 {
                     buf.push(Move::new(Kind::Token, h as u8, i as u8, 0));
                 }
             }
@@ -728,8 +645,7 @@ impl State {
     }
 
     /// Oracle#trains.
-    fn train_moves(&self, c: usize, buf: &mut Vec<Move>) {
-        let can = self.actions_for(Ent::Corp(c));
+    fn train_moves(&self, c: usize, can: u32, buf: &mut Vec<Move>) {
         let must = self.must_buy_train(c);
         let owner = self.owner(c);
         let cash = self.corps[c].cash;
@@ -793,7 +709,6 @@ impl State {
     // ---- playing a move ------------------------------------------------------
 
     pub(crate) fn operating_apply(&mut self, m: Move) {
-        self.note_queries();
         let s = self.active_step().expect("an active step");
         let mut laid: Option<usize> = None;
         let mut tokened: Option<usize> = None;
@@ -878,7 +793,7 @@ impl State {
         }
         self.skip_steps();
         // Round::Operating#after_process
-        if self.note_active_step().is_none() {
+        if self.active_step().is_none() {
             self.next_entity();
         }
         // G1894::Game#action_processed
@@ -1091,7 +1006,6 @@ impl State {
         }
         let cost = self.upgrade_cost(h) + extra;
         self.place_tile(h, t, r);
-        self.clear_graph();
         self.corps[c].cash -= cost;
         if !own {
             return self.base_update_token(h, old);
@@ -1187,7 +1101,6 @@ impl State {
     /// G1894::Game#action_processed for a lay.
     fn after_lay(&mut self, h: usize) {
         if BROWN_CITY_TILES.contains(&self.hexes[h].tile) {
-            self.clear_graph_for_all();
             let first = self.hexes[h].res[0][..self.hexes[h].nres[0] as usize]
                 .first()
                 .copied();
@@ -1209,10 +1122,6 @@ impl State {
             return;
         }
         self.place_home_tokens(c);
-        // the last set skips track, so the engine clears here to see the new token
-        if self.skip_track {
-            self.clear_graph();
-        }
     }
 
     fn place_home_tokens(&mut self, c: usize) {
@@ -1234,8 +1143,6 @@ impl State {
                                     .any(|p| p.corp == c as u8 && p.token as usize == t)
                         })
                         .unwrap();
-                    // no graph clear here
-                    self.ghost(h);
                     self.place_token(h, 0, c, tok, false);
                 } else {
                     self.home_token_brown(c, h);
@@ -1273,7 +1180,6 @@ impl State {
         if self.corps[c].tok_price[tok] as i32 <= self.corps[c].cash && self.tokenable_with(h, i, c)
         {
             self.place_token(h, i, c, tok, false);
-            self.clear_graph();
         }
     }
 
@@ -1284,8 +1190,6 @@ impl State {
             .cities(h)
             .find(|&i| self.find_reservation(h, i, c).is_some())
         {
-            // no graph clear here either
-            self.ghost(h);
             self.place_token(h, i, c, tok, false);
         } else {
             self.push_pending(Pending {
@@ -1303,7 +1207,6 @@ impl State {
         let tok = p.token as usize;
         let price = self.corps[c].tok_price[tok] as i32;
         self.place_token(h, i, c, tok, false);
-        self.clear_graph();
         if price > 0 {
             self.corps[c].cash -= price;
         }
@@ -1314,7 +1217,6 @@ impl State {
     fn update_token_place(&mut self, h: usize, i: usize) {
         let p = self.saved_sorted()[0];
         self.place_token(h, i, p.corp as usize, p.token as usize, true);
-        self.clear_graph();
         self.remove_saved(0);
     }
 
@@ -1329,7 +1231,6 @@ impl State {
         }
         let price = self.corps[c].tok_price[tok] as i32;
         self.place_token(h, i, c, tok, false);
-        self.clear_graph();
         self.corps[c].cash -= price;
         self.or.tokened = true;
         self.pass_step(TOKEN);
@@ -1342,7 +1243,6 @@ impl State {
         let tok = self.next_token(c).unwrap();
         self.corps[c].tok_price[tok] = 0;
         self.place_token(h, i, c, tok, false);
-        self.clear_graph();
         if self.or.teleported == co as u8 {
             // a teleport token counts as the turn's token
             self.or.tokened = true;
@@ -1386,8 +1286,7 @@ impl State {
             return;
         }
         let rc = rc as usize;
-        // after the round has moved on, and with no graph clear
-        self.ghost(h);
+        // after the round has moved on
         if !self.city_tokenable(h, 0, rc) {
             self.push_reservation(h, 1, rc);
         } else if !self.city_tokenable(h, 1, rc) {
@@ -1568,14 +1467,13 @@ impl State {
         self.ferries > 0
             && !self.corps[c].ferry
             && self.corps[c].cash >= self.ferry_cost(c)
-            && self.connected(c).reachable & (1 << LONDON_HEX) != 0
+            && self.graph(c).reachable & (1 << LONDON_HEX) != 0
     }
 
     fn buy_ferry(&mut self, c: usize) {
         self.corps[c].cash -= self.ferry_cost(c);
         self.corps[c].ferry = true;
         self.ferries -= 1;
-        self.clear_graph();
     }
 
     // ---- trains --------------------------------------------------------------

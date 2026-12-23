@@ -21,38 +21,36 @@ fn legal(s: &State) -> Vec<String> {
     legal_text(s).0.lines().map(String::from).collect()
 }
 
-/// Nord placed both home tokens at the start of its turn, filling the one-slot city on
-/// G14, but G1894::Game#place_home_token (engine/lib/engine/game/g_1894/game.rb) places
-/// them without clearing the graph. Belge's connected hexes were cached in the previous
-/// operating round, so Belge still reaches H15 through G14 (engine/lib/engine/graph.rb).
+/// Nord places both home tokens at the start of its turn and fills the one-slot city on
+/// G14, so Belge's track no longer runs through G14 to H15. G1894::Game#place_home_token
+/// (engine/lib/engine/game/g_1894/game.rb) does not clear the engine's graph, which goes on
+/// offering H15 from what it cached in the previous operating round. We answer from the map
+/// as it is (docs/engine-quirks.md).
 #[test]
-fn two_home_tokens_leave_the_graph_stale() {
+fn two_home_tokens_block_track_at_once() {
     let s = position("traces/random.txt.gz", "random-52", 418);
     let moves = legal(&s);
     assert_eq!(s.operator(), BELGE as usize);
-    for m in ["lay 7 1 H15", "lay 8 0 H15", "lay 9 5 H15"] {
-        assert!(moves.iter().any(|x| x == m), "{m} missing");
-    }
+    assert!(moves.iter().any(|x| x == "lay 8 0 H7"));
+    assert!(!moves.iter().any(|x| x.ends_with(" H15")), "{moves:?}");
 }
 
-/// LF chose H9 for its home in the stock round, and later put its home token on the brown
-/// tile there. Neither change clears the graph: G1894::Game#late_corporation_home_hex adds
-/// the reservation with Tile#add_reservation!, and #place_home_token_brown_tile places the
-/// token with City#place_token (engine/lib/engine/game/g_1894/game.rb). CFOR's tokenable
-/// cities were cached in the operating round before, so the engine still opens its token
-/// step and its graph still lists the city. But City#place_token checks the city afresh,
-/// finds no slot and refuses (engine/lib/engine/part/city.rb), so the token is not a legal
-/// move and CFOR can only pass.
+/// LF chose H9 for its home in the stock round and later put its home token on the brown
+/// tile there, which leaves CFOR no city to token. Neither change clears the engine's graph
+/// (G1894::Game#late_corporation_home_hex and #place_home_token_brown_tile), so the engine
+/// opens CFOR's token step from a stale list and then refuses the token. From the map as it
+/// is, CFOR has nothing to token and skips the step; with no trains it cannot run, so it
+/// withholds and goes on to buy a train.
 #[test]
-fn a_late_home_leaves_tokenable_cities_stale() {
+fn a_late_home_closes_the_token_step_at_once() {
     let s = position(
         "sim/tests/games/random-1000894.txt.gz",
         "random-1000894",
         1198,
     );
     assert_eq!(s.operator(), CFOR as usize);
-    assert_eq!(s.turn_of().1, "token");
-    assert_eq!(legal(&s), ["pass"]);
+    assert_eq!(s.turn_of().1, "train");
+    assert!(!legal(&s).iter().any(|m| m.starts_with("token")));
 }
 
 /// On Paris, G1894::Step::Track#legal_tile_rotation? lets a brown tile through at the one
