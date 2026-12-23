@@ -1,0 +1,334 @@
+//! The fair test: bot A against copies of bot B, every deal played with A in each seat.
+
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use sim::data::{COMPANY_NAMES, CORP_NAMES};
+use sim::{CFOR, EST, GLG, MAX_PLAYERS, Move, NORD, OUEST, PLM, SAC, Setup, State};
+
+use crate::player::{Player, choose, decider, decision_rng};
+use crate::rng::mix;
+
+/// A position a deal starts from.
+pub struct Start {
+    pub label: String,
+    pub state: State,
+}
+
+/// The ten setups: the French major sold with its shareholding, and the teleport left in.
+pub fn fresh_starts(players: usize) -> Vec<Start> {
+    let names: Vec<String> = ["A", "B", "C", "D"][..players]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+    let mut v = Vec::new();
+    for major in [PLM, OUEST, NORD, EST, CFOR] {
+        for teleport in [SAC, GLG] {
+            let setup = Setup {
+                players: names.clone(),
+                major,
+                teleport,
+            };
+            v.push(Start {
+                label: format!(
+                    "major={} teleport={}",
+                    CORP_NAMES[major as usize], COMPANY_NAMES[teleport as usize]
+                ),
+                state: State::new(&setup),
+            });
+        }
+    }
+    v
+}
+
+pub struct Test<'a> {
+    pub a: &'a Player,
+    pub b: &'a Player,
+    pub starts: &'a [Start],
+    /// where the starts came from, for the report
+    pub source: &'a str,
+    pub deals: usize,
+    pub seed: u64,
+    pub threads: usize,
+    /// a game that reaches this many moves has stalled
+    pub max_moves: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// a share price reached 450
+    Max,
+    Bankrupt,
+    /// the last set of operating rounds finished
+    LastSet,
+    /// no legal moves before the end
+    Stuck,
+    /// too many moves
+    TooLong,
+}
+
+impl End {
+    pub fn stalled(self) -> bool {
+        matches!(self, End::Stuck | End::TooLong)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Game {
+    pub worth: [i32; MAX_PLAYERS],
+    pub end: End,
+    pub moves: usize,
+}
+
+/// Plays one game to the end. `seats[p]` plays for player p.
+pub fn play(start: &State, seats: &[&Player], deal: u64, max_moves: usize) -> Game {
+    let mut s = *start;
+    let mut buf: Vec<Move> = Vec::with_capacity(256);
+    let mut moves = 0;
+    let end = loop {
+        if s.over() {
+            break if s.max_reached {
+                End::Max
+            } else if s.players[..s.n()].iter().any(|p| p.bankrupt) {
+                End::Bankrupt
+            } else {
+                End::LastSet
+            };
+        }
+        buf.clear();
+        s.legal(&mut buf);
+        if buf.is_empty() {
+            break End::Stuck;
+        }
+        if moves >= max_moves {
+            break End::TooLong;
+        }
+        let p = decider(&s);
+        let mut rng = decision_rng(deal, moves, seats[p].salt);
+        let m = choose(&s, &buf, seats[p], &mut rng);
+        debug_assert!(buf.iter().any(|x| x.covers(m)), "{m} is not legal");
+        s.apply(m);
+        moves += 1;
+    };
+    let mut worth = [0; MAX_PLAYERS];
+    for (p, w) in worth.iter_mut().enumerate().take(s.n()) {
+        *w = s.worth(p);
+    }
+    Game { worth, end, moves }
+}
+
+/// Every game of a test, numbered `deal * n + seat`, where `seat` is where A sits.
+pub struct Results {
+    pub n: usize,
+    pub games: Vec<Game>,
+}
+
+pub fn deal_seed(seed: u64, deal: usize) -> u64 {
+    mix(seed, deal as u64)
+}
+
+pub fn run(t: &Test) -> Results {
+    let n = t.starts[0].state.n();
+    assert!(
+        t.starts.iter().all(|s| s.state.n() == n),
+        "every start must have the same number of players"
+    );
+    let total = t.deals * n;
+    let next = AtomicUsize::new(0);
+    let mut found: Vec<(usize, Game)> = std::thread::scope(|sc| {
+        let hands: Vec<_> = (0..t.threads.max(1))
+            .map(|_| {
+                sc.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let g = next.fetch_add(1, Ordering::Relaxed);
+                        if g >= total {
+                            break mine;
+                        }
+                        let (deal, seat) = (g / n, g % n);
+                        let seats: Vec<&Player> =
+                            (0..n).map(|p| if p == seat { t.a } else { t.b }).collect();
+                        let start = &t.starts[deal % t.starts.len()].state;
+                        let game = play(start, &seats, deal_seed(t.seed, deal), t.max_moves);
+                        mine.push((g, game));
+                    }
+                })
+            })
+            .collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    found.sort_by_key(|(g, _)| *g);
+    Results {
+        n,
+        games: found.into_iter().map(|(_, g)| g).collect(),
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Stat {
+    pub mean: f64,
+    pub se: f64,
+}
+
+impl Stat {
+    fn of(xs: &[f64]) -> Stat {
+        let k = xs.len() as f64;
+        if xs.is_empty() {
+            return Stat { mean: 0.0, se: 0.0 };
+        }
+        let mean = xs.iter().sum::<f64>() / k;
+        if xs.len() < 2 {
+            return Stat { mean, se: 0.0 };
+        }
+        let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (k - 1.0);
+        Stat {
+            mean,
+            se: (var / k).sqrt(),
+        }
+    }
+}
+
+pub struct Summary {
+    pub n: usize,
+    pub deals: usize,
+    pub stalled_deals: usize,
+    /// stalled games: stuck, too long
+    pub stalls: [usize; 2],
+    pub win: Stat,
+    pub share: Stat,
+    pub margin: Stat,
+    /// A's win rate in each seat
+    pub by_seat: Vec<f64>,
+    pub ends: [usize; 3],
+    pub moves: f64,
+}
+
+/// A's result in one game: its win (split on a tie), its share of all worth, and its margin
+/// over the best other player.
+fn result(g: &Game, n: usize, seat: usize) -> (f64, f64, f64) {
+    let w = &g.worth[..n];
+    let top = *w.iter().max().unwrap();
+    let tied = w.iter().filter(|&&x| x == top).count();
+    let win = if w[seat] == top {
+        1.0 / tied as f64
+    } else {
+        0.0
+    };
+    let total: i32 = w.iter().sum();
+    let share = if total > 0 {
+        w[seat] as f64 / total as f64
+    } else {
+        1.0 / n as f64
+    };
+    let best_other = (0..n).filter(|&p| p != seat).map(|p| w[p]).max().unwrap();
+    (win, share, (w[seat] - best_other) as f64)
+}
+
+/// Averages A's results over the games of each deal first, because games of one deal are not
+/// independent, then takes the mean and standard error over deals. A deal with a stalled
+/// game is dropped whole, so every seat stays balanced.
+pub fn summarize(r: &Results) -> Summary {
+    let n = r.n;
+    let (mut wins, mut shares, mut margins) = (Vec::new(), Vec::new(), Vec::new());
+    let mut by_seat = vec![0.0; n];
+    let mut ends = [0; 3];
+    let mut moves = 0usize;
+    let mut stalled = 0;
+    let mut stalls = [0; 2];
+    for deal in r.games.chunks(n) {
+        if deal.iter().any(|g| g.end.stalled()) {
+            stalled += 1;
+            for g in deal {
+                match g.end {
+                    End::Stuck => stalls[0] += 1,
+                    End::TooLong => stalls[1] += 1,
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        let (mut w, mut s, mut m) = (0.0, 0.0, 0.0);
+        for (seat, g) in deal.iter().enumerate() {
+            let (win, share, margin) = result(g, n, seat);
+            w += win;
+            s += share;
+            m += margin;
+            by_seat[seat] += win;
+            ends[match g.end {
+                End::Max => 0,
+                End::Bankrupt => 1,
+                _ => 2,
+            }] += 1;
+            moves += g.moves;
+        }
+        wins.push(w / n as f64);
+        shares.push(s / n as f64);
+        margins.push(m / n as f64);
+    }
+    let kept = wins.len();
+    for x in &mut by_seat {
+        *x /= kept.max(1) as f64;
+    }
+    Summary {
+        n,
+        deals: kept,
+        stalled_deals: stalled,
+        stalls,
+        win: Stat::of(&wins),
+        share: Stat::of(&shares),
+        margin: Stat::of(&margins),
+        by_seat,
+        ends,
+        moves: moves as f64 / (kept * n).max(1) as f64,
+    }
+}
+
+/// The report. `note` is added to the first line, for the commit.
+pub fn report(t: &Test, s: &Summary, note: &str) -> String {
+    let pct = |x: f64| format!("{:.1}", 100.0 * x);
+    let mut o = String::new();
+    let _ = writeln!(
+        o,
+        "A {}   B {}{}",
+        t.a.describe(),
+        t.b.describe(),
+        if note.is_empty() {
+            String::new()
+        } else {
+            format!("   {note}")
+        }
+    );
+    let _ = writeln!(
+        o,
+        "{} players, {} deals, {} games, seed {}, {}",
+        s.n,
+        t.deals,
+        t.deals * s.n,
+        t.seed,
+        t.source
+    );
+    let seats: Vec<String> = s.by_seat.iter().map(|&x| pct(x)).collect();
+    let _ = writeln!(
+        o,
+        "win     {}% ± {}   even {}%   by seat {}",
+        pct(s.win.mean),
+        pct(s.win.se),
+        pct(1.0 / s.n as f64),
+        seats.join(" ")
+    );
+    let _ = writeln!(o, "share   {}% ± {}", pct(s.share.mean), pct(s.share.se));
+    let _ = writeln!(o, "margin  {:+.0} ± {:.0}", s.margin.mean, s.margin.se);
+    let _ = writeln!(
+        o,
+        "ended   450: {}  bankrupt: {}  last set: {}   moves {:.0}   stalled deals {}",
+        s.ends[0], s.ends[1], s.ends[2], s.moves, s.stalled_deals
+    );
+    if s.stalled_deals > 0 {
+        let _ = writeln!(
+            o,
+            "stalled games: {} with no legal moves, {} too long",
+            s.stalls[0], s.stalls[1]
+        );
+    }
+    o
+}

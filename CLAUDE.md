@@ -15,6 +15,7 @@ step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tes
     cargo test --release        # the simulator against the traces
     bin/oracle show FILE GAME N # the engine's full view of one position
     bin/oracle check FILE       # replay traces written by the Rust code
+    target/release/fairtest --a X --b Y   # one bot against copies of another (docs/02-fair-test.md)
 
 ## Layout
 
