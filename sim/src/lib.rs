@@ -2,6 +2,7 @@
 //! docs/01-simulator.md is the specification.
 
 pub mod data;
+pub mod import;
 pub mod map;
 
 mod auction;
