@@ -116,6 +116,8 @@ pub fn legal_text(s: &State) -> (String, usize) {
 pub struct Mismatch {
     pub at: usize,
     pub what: String,
+    /// our round label at the mismatch, e.g. OR3.1
+    pub label: String,
 }
 
 /// Replays a game until the first position that differs. Ok(positions) if all match.
@@ -123,6 +125,7 @@ pub fn replay(g: &Game) -> Result<usize, Mismatch> {
     let setup = setup_of(g);
     let mut s = State::new(&setup);
     for (i, row) in g.rows.iter().enumerate() {
+        let label = s.label();
         let step = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
             if fingerprint(&s.text(&setup)) != row.state {
                 return Err("state differs".into());
@@ -140,7 +143,7 @@ pub fn replay(g: &Game) -> Result<usize, Mismatch> {
         }));
         match step {
             Ok(Ok(())) => {}
-            Ok(Err(what)) => return Err(Mismatch { at: i, what }),
+            Ok(Err(what)) => return Err(Mismatch { at: i, what, label }),
             Err(p) => {
                 let msg = p
                     .downcast_ref::<String>()
@@ -150,6 +153,7 @@ pub fn replay(g: &Game) -> Result<usize, Mismatch> {
                 return Err(Mismatch {
                     at: i,
                     what: format!("panic: {msg}"),
+                    label,
                 });
             }
         }

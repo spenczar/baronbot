@@ -160,6 +160,12 @@ companies = G::COMPANIES
 out << "pub const COMPANY_NAMES: [&str; #{companies.size}] = #{companies.map { |c| c[:sym] }};"
 out << "pub const COMPANY_VALUE: [u16; #{companies.size}] = #{companies.map { |c| c[:value] }};"
 out << "pub const COMPANY_REVENUE: [u16; #{companies.size}] = #{companies.map { |c| c[:revenue] }};"
+majors = companies.map do |c|
+  share = (c[:abilities] || []).find { |a| a[:type] == 'shares' }
+  share ? G::CORPORATIONS.index { |x| x[:sym] == share[:shares].split('_').first } : 'NONE'
+end
+out << '/// the company whose president\'s certificate a major shareholding private holds, or NONE'
+out << "pub const COMPANY_MAJOR: [u8; #{companies.size}] = [#{majors.join(', ')}];"
 out << ''
 
 corps = G::CORPORATIONS
@@ -193,7 +199,7 @@ out << "pub const LRC_COST: u16 = #{lrc[:cost]};"
 tele = companies.find { |c| c[:sym] == 'SAC' }[:abilities].find { |a| a[:type] == 'teleport' }
 out << "pub const TELEPORT_TILES: [u8; #{tele[:tiles].size}] = #{tele[:tiles].map { |x| tile_index.fetch(x) }};"
 out << "pub const FERRY_MARKERS: u8 = #{game.hex_by_id(G::LONDON_BONUS_FERRY_SUPPLY_HEX).tile.icons.count { |i| i.name == G::FERRY_MARKER_ICON }};"
-%w[FERRY_MARKER_COST LS_FERRY_MARKER_COST MARKET_SHARE_LIMIT].each { |n| out << "pub const #{n}: u16 = #{G.const_get(n)};" }
+%w[FERRY_MARKER_COST LS_FERRY_MARKER_COST MARKET_SHARE_LIMIT MIN_BID_INCREMENT].each { |n| out << "pub const #{n}: u16 = #{G.const_get(n)};" }
 out << "pub const CERT_LIMIT: [u8; 2] = [#{G::CERT_LIMIT[3]}, #{G::CERT_LIMIT[4]}];"
 out << "pub const STARTING_CASH: [u16; 2] = [#{G::STARTING_CASH[3]}, #{G::STARTING_CASH[4]}];"
 out << ''

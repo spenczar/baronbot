@@ -1,53 +1,38 @@
 //! A fast 1894 simulator that follows the 18xx.games engine move for move.
 //! docs/01-simulator.md is the specification.
 
-use std::fmt;
-
 pub mod data;
 pub mod map;
 
-/// What the engine decides at random when a game starts, plus the players.
-pub struct Setup {
-    pub players: Vec<String>,
-}
+mod auction;
+mod moves;
+mod operating;
+mod state;
+mod stock;
+mod text;
 
-impl Setup {
-    /// From a trace header: player names and `major=PLM teleport=SAC`.
-    pub fn parse(players: &[String], _setup: &str) -> Option<Setup> {
-        Some(Setup {
-            players: players.to_vec(),
-        })
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct State {}
+pub use moves::{Kind, Move};
+pub use state::*;
 
 impl State {
-    pub fn new(_setup: &Setup) -> State {
-        State {}
+    /// Appends every legal move to `buf`. Moves that take an amount appear once, ranged.
+    pub fn legal(&self, buf: &mut Vec<Move>) {
+        if self.finished {
+            return;
+        }
+        match self.round {
+            Round::Auction => self.auction_legal(buf),
+            Round::Stock => self.stock_legal(buf),
+            Round::Operating => self.operating_legal(buf),
+        }
     }
 
-    pub fn text(&self, _setup: &Setup) -> String {
-        String::new()
-    }
-
-    pub fn legal(&self, _buf: &mut Vec<Move>) {}
-
-    pub fn apply(&mut self, _m: Move) {}
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Move(u64);
-
-impl Move {
-    pub fn parse(_text: &str) -> Option<Move> {
-        None
-    }
-}
-
-impl fmt::Display for Move {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "?")
+    /// Plays a move, which must be legal.
+    pub fn apply(&mut self, m: Move) {
+        match self.round {
+            Round::Auction => self.auction_apply(m),
+            Round::Stock => self.stock_apply(m),
+            Round::Operating => self.operating_apply(m),
+        }
     }
 }

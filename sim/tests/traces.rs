@@ -27,9 +27,9 @@ fn check(name: &str) {
     let mut firsts: Vec<String> = r
         .failures
         .iter()
-        .map(|(i, m)| format!("{}@{}", games[*i].name, m.at))
+        .map(|(i, m)| format!("{}@{}({})", games[*i].name, m.at, m.label))
         .collect();
-    firsts.truncate(40);
+    firsts.truncate(200);
     if !firsts.is_empty() {
         println!("first mismatches: {}", firsts.join(" "));
     }

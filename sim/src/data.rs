@@ -2131,6 +2131,8 @@ pub const COMPANY_NAMES: [&str; 13] = [
 ];
 pub const COMPANY_VALUE: [u16; 13] = [20, 25, 50, 50, 70, 90, 140, 180, 180, 180, 180, 180, 200];
 pub const COMPANY_REVENUE: [u16; 13] = [5, 5, 10, 10, 0, 15, 20, 40, 40, 40, 40, 40, 60];
+/// the company whose president's certificate a major shareholding private holds, or NONE
+pub const COMPANY_MAJOR: [u8; 13] = [NONE, NONE, NONE, NONE, NONE, NONE, NONE, 5, 0, 1, 3, 6, 4];
 
 pub const CORP_NAMES: [&str; 9] = [
     "Ouest", "Nord", "AG", "CFOR", "Belge", "PLM", "Est", "LF", "LB",
@@ -2190,5 +2192,6 @@ pub const FERRY_MARKERS: u8 = 4;
 pub const FERRY_MARKER_COST: u16 = 80;
 pub const LS_FERRY_MARKER_COST: u16 = 40;
 pub const MARKET_SHARE_LIMIT: u16 = 50;
+pub const MIN_BID_INCREMENT: u16 = 5;
 pub const CERT_LIMIT: [u8; 2] = [18, 14];
 pub const STARTING_CASH: [u16; 2] = [570, 480];
