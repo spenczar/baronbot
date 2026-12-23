@@ -473,11 +473,10 @@ impl State {
             let p = self.saved_sorted()[0];
             (p.corp as usize, p.hex as usize, p.token as usize)
         };
-        // Oracle#stuck?: both homes of a two-home company turned brown, and the engine
-        // queued one token for both
-        if self.corps[corp].tok_hex[token] != NONE {
-            return;
-        }
+        debug_assert_eq!(
+            self.corps[corp].tok_hex[token], NONE,
+            "a token already down"
+        );
         for i in self.cities(hex) {
             if s == HOME_TOKEN && !self.tokenable_with(hex, i, corp) {
                 continue;
@@ -1133,16 +1132,7 @@ impl State {
         if [OUEST, NORD, CFOR].contains(&(c as u8)) {
             for h in homes {
                 if !self.is_brown(h) {
-                    // the first token not already waiting for a city
-                    let k = &self.corps[c];
-                    let tok = (0..k.ntokens as usize)
-                        .find(|&t| {
-                            k.tok_hex[t] == NONE
-                                && !self.or.pending[..self.or.npending as usize]
-                                    .iter()
-                                    .any(|p| p.corp == c as u8 && p.token as usize == t)
-                        })
-                        .unwrap();
+                    let tok = self.free_home_token(c);
                     self.place_token(h, 0, c, tok, false);
                 } else {
                     self.home_token_brown(c, h);
@@ -1183,9 +1173,25 @@ impl State {
         }
     }
 
-    /// G1894::Game#place_home_token_brown_tile.
+    /// The first token of `c` that is neither down nor waiting for a city.
+    fn free_home_token(&self, c: usize) -> usize {
+        let k = &self.corps[c];
+        (0..k.ntokens as usize)
+            .find(|&t| {
+                k.tok_hex[t] == NONE
+                    && !self.or.pending[..self.or.npending as usize]
+                        .iter()
+                        .any(|p| p.corp == c as u8 && p.token as usize == t)
+            })
+            .unwrap()
+    }
+
+    /// G1894::Game#place_home_token_brown_tile, except that a company with both homes
+    /// brown waits with two tokens, one for each home, where the engine queues one token
+    /// for both and then cannot go on (docs/engine-quirks.md). Rules 7.3.1: a marker goes
+    /// in any empty station location on each home hexagon.
     fn home_token_brown(&mut self, c: usize, h: usize) {
-        let tok = self.next_token(c).unwrap();
+        let tok = self.free_home_token(c);
         if let Some(i) = self
             .cities(h)
             .find(|&i| self.find_reservation(h, i, c).is_some())

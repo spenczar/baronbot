@@ -111,8 +111,7 @@ At a win rate of 1/3, one game's win has a standard deviation of 0.47, so 2,200 
 standard error of about one point, and a two-point gain is two standard errors. That is the
 default size: 734 deals with three players, 550 with four.
 
-**Stalls.** A game stalls if it has no legal moves before its end (the position
-`Oracle#stuck?` describes) or reaches 3,000 moves. The whole deal is then dropped, so every
+**Stalls.** A game stalls if it has no legal moves before its end or reaches 3,000 moves. The whole deal is then dropped, so every
 seat stays balanced, and the count is reported. Stalls in more than 1% of deals mean a bug,
 not bad luck.
 

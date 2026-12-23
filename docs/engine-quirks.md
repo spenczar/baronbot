@@ -44,11 +44,16 @@ rotation, and the engine refuses them, although its tile picker offers them. The
 lists only lays that pass the check (`State::track_kept`). The test
 `paris_refuses_brown_tiles_that_drop_track` pins it.
 
-## Two brown homes, one token
+## Two brown homes, one token (not copied)
 
 If both home cities of Ouest, Nord or CFOR are brown before the company first operates,
-`place_home_token_brown_tile` queues the same unused token for each. Once the first is placed,
-the second entry refers to a token that is already down, and the game cannot go on. The
-simulator still reports no legal moves there, as the engine does. It is a bookkeeping slip,
-not a rule, so the next step is to give the second city the company's next token, as the
-rules intend; until then, games that reach it stop.
+`place_home_token_brown_tile` takes the company's next unused token for each, and that is
+the same token both times, because the first has not gone down yet. Once it is placed, the
+other home waits for a token that is already down, and the game cannot go on. In
+`random-63`, Nord's token goes straight onto the city reserved for it on G14, and D9 waits.
+
+Rules 7.3.1 put a marker in any empty station location on each home hexagon, so the
+simulator gives each home its own token, and the company picks a city on each home that
+waits for one. The change reached only the last position of games that stopped there: 62 of
+the 10,000 random games, 9 of 1,000 bot games and one game in `traces/random.txt.gz`. The
+test `two_brown_homes_get_a_token_each` pins it.

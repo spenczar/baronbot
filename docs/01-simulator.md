@@ -181,13 +181,14 @@ simulator treats them as illegal:
 - laying a tile of a color the phase does not allow yet
 - using LRC to lay a tile that does not fit the hex under the normal rules
 
-Two positions break the engine and are kept out of the traces:
+Two positions break the engine:
 
 - A company splits a city that holds its own token, then uses a teleport private before
   choosing a side. The teleport takes the waiting token and the game cannot continue. The
   simulator offers only the token choice at that point.
-- Nord, Ouest or CFOR first operates after both of its home cities have turned brown. One
-  token is queued for both cities. The trace stops there.
+- Nord, Ouest or CFOR first operates after both of its home cities have turned brown. The
+  engine queues one token for both cities and cannot go on. The simulator gives each home
+  its own token (`docs/engine-quirks.md`); traces written before that stop there.
 
 ## Shape of the code
 

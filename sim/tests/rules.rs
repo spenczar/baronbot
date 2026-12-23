@@ -4,7 +4,8 @@
 mod common;
 
 use common::{legal_text, read, root, setup_of};
-use sim::{BELGE, CFOR, Move, OUEST, PLM, State};
+use sim::data::HEX_NAMES;
+use sim::{BELGE, CFOR, Move, NORD, OUEST, PLM, State};
 
 /// The position before move `n` of a trace game.
 fn position(file: &str, game: &str, n: usize) -> State {
@@ -51,6 +52,25 @@ fn a_late_home_closes_the_token_step_at_once() {
     assert_eq!(s.operator(), CFOR as usize);
     assert_eq!(s.turn_of().1, "train");
     assert!(!legal(&s).iter().any(|m| m.starts_with("token")));
+}
+
+/// Both of Nord's homes are brown when it first operates. G14 has a city reserved for it,
+/// so a token goes straight there, while D9 waits for Nord to pick a city.
+/// G1894::Game#place_home_token_brown_tile (engine/lib/engine/game/g_1894/game.rb) takes
+/// the company's next unused token for each, which is the same token both times: it goes
+/// on G14, D9 waits for a token that is already down, and the engine cannot go on. Here
+/// each home gets its own token, as rules 7.3.1 say: a marker on each home hexagon.
+#[test]
+fn two_brown_homes_get_a_token_each() {
+    let mut s = position("traces/random.txt.gz", "random-63", 886);
+    let hex = |name: &str| HEX_NAMES.iter().position(|x| *x == name).unwrap();
+    let nord = NORD as usize;
+    assert_eq!(s.operator(), nord);
+    assert_eq!(s.turn_of().1, "home_token");
+    assert_eq!(legal(&s), ["token D9 0", "token D9 1"]);
+    s.apply(Move::parse("token D9 1").unwrap());
+    assert_ne!(s.turn_of().1, "home_token");
+    assert!(s.tokened_by(hex("G14"), 1, nord) && s.tokened_by(hex("D9"), 1, nord));
 }
 
 /// On Paris, G1894::Step::Track#legal_tile_rotation? lets a brown tile through at the one
