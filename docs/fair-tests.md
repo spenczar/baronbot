@@ -81,7 +81,43 @@ So `bot/weights/base.txt` is worth, income and price. Against it:
     ended   450: 5  bankrupt: 125  last set: 95   moves 1267   stalled deals 25
     stalled games: 2 with no legal moves, 24 too long
 
-Income and price both win, and train life with them is a wash, so it stays off. Stalls are
-above the 1% the spec allows and are not yet explained. The games with no legal moves are
-likely the two-brown-homes case (`docs/engine-quirks.md`); the long ones may be auction
-passing. Most bot games still end at 450, where human games end in Purple.
+Income and price both win, and train life with them is a wash, so it stays off. Most bot
+games still end at 450, where human games end in Purple.
+
+## After two brown homes got a token each
+
+The games with no legal moves were the two-brown-homes case: a company with both homes
+brown gave both the same token, so once it went down the other home waited for a token
+already placed, and nothing could move (`docs/engine-quirks.md`). With a token for each home (7a4d736) they are gone. The same
+three tests again; the first ran with the fix uncommitted on top of 2f4ac25.
+
+    fairtest --a base --b base,income=0
+    A base beam=8 noise=0.002 salt=0   B base income=0 beam=8 noise=0.002 salt=0   commit 2f4ac25 (dirty)
+    3 players, 100 deals, 300 games, seed 1, fresh setups
+    win     94.3% ± 1.5   even 33.3%   by seat 93.1 95.4 94.3
+    share   46.1% ± 0.5
+    margin  +4876 ± 287
+    ended   450: 252  bankrupt: 2  last set: 7   moves 938   stalled deals 13
+    stalled games: 0 with no legal moves, 13 too long
+
+    fairtest --a base --b base,price=0
+    A base beam=8 noise=0.002 salt=0   B base price=0 beam=8 noise=0.002 salt=0   commit 7a4d736
+    3 players, 100 deals, 300 games, seed 1, fresh setups
+    win     56.3% ± 2.8   even 33.3%   by seat 56.7 58.9 53.3
+    share   39.1% ± 0.6
+    margin  +1077 ± 329
+    ended   450: 165  bankrupt: 4  last set: 101   moves 1213   stalled deals 10
+    stalled games: 0 with no legal moves, 11 too long
+
+    fairtest --a base --b base,train_life=1
+    A base beam=8 noise=0.002 salt=0   B base train_life=1 beam=8 noise=0.002 salt=0   commit 7a4d736
+    3 players, 100 deals, 300 games, seed 1, fresh setups
+    win     48.0% ± 2.7   even 33.3%   by seat 52.0 54.0 38.0
+    share   34.5% ± 0.2
+    margin  -158 ± 129
+    ended   450: 259  bankrupt: 0  last set: 41   moves 1077   stalled deals 0
+
+The win rates moved by less than their errors. The stalls left are all games that ran too
+long, 10 to 13 deals in 100 when one side plays without income or price, and none when both
+sides play the base bot. That is still above the 1% the spec allows. They may be auction
+passing.
