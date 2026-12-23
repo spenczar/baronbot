@@ -87,7 +87,7 @@ the result only if it wins again on fresh deals.
 3. **Look-ahead** for shares, trains and dividends, with the present bot suggesting tiles.
 4. **Track plans** that span several turns.
 5. **A learned model** of each player's chance of winning, trained on look-ahead games and
-   used to guide the search.
+   hundreds of human games, and used to guide the search.
 
 `bin/oracle` is the reference side of step 1. It writes games as moves plus a fingerprint of
 every position, and replays traces the Rust code writes.

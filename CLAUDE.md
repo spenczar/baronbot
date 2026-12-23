@@ -26,6 +26,7 @@ step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tes
 - `bot/`: the Rust bot and the fair test (once they exist).
 - `traces/`: reference games. Rebuild them only when `lib/oracle.rb` changes.
 - `games/278947.json`: a real three-player game, a useful source of realistic positions.
+- `games/human/`: finished games from the site, ignored by git; `games/human.txt` lists them.
 
 ## How to work
 

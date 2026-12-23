@@ -2,3 +2,4 @@ engine/
 traces/big-*
 *.tmp
 target/
+games/human/

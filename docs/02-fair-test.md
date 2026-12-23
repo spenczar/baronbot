@@ -18,31 +18,73 @@ The Ruby learner shows why the test matters. It accepts new weights when they be
 champion over 36 games by 0.2 points of score share. Over 36 games the standard error of a
 win rate is about 8 points, so most new champions win by luck.
 
+Hundreds of finished human games can be fetched from the site. This step uses them for
+testing and measurement, but not for training.
+
 ## Done when
 
-1. `fairtest` passes its own checks:
+1. Every human game that the pinned engine can replay is a trace, and `cargo test --release`
+   passes on all of them.
+2. `fairtest` passes its own checks:
    - A bot against itself scores exactly 1/3 with three players and 1/4 with four.
    - Two copies of a bot that differ only in their random salt are equally strong. Over 20
      seeds, their results scatter about as much as the reported standard error says.
    - The report is identical whatever the number of threads.
-2. The bot plays only legal moves, and 1,000 of its games pass `bin/oracle check`. Bot games
-   reach positions that random play never does, so this tests the simulator further too.
-3. A random player wins under 1% of 2,200 games against the finished bot.
-4. Every part of the bot's evaluation after the first has won a fair test against the bot
-   without it, recorded in `docs/fair-tests.md`. A part that does not win is taken out.
-5. The benchmarks below are run and recorded in `docs/benchmarks.md`.
+3. The bot plays only legal moves, and 1,000 of its games pass `bin/oracle check`.
+4. A random player wins under 1% of 2,200 games against the finished bot.
+5. Every part of the bot has won a fair test against the bot without it. That means the
+   evaluation's parts after the first, plus the whole-turn search measured against a beam
+   of 1. Results go in `docs/fair-tests.md`. A part that does not win is taken out.
+6. The two diagnostics on human games, agreement and foresight, are reported in
+   `docs/fair-tests.md`.
+7. The benchmarks below are run and recorded in `docs/benchmarks.md`.
+
+## Human games
+
+The games are fetched by hand from the site, one JSON file per game, the same as
+`games/278947.json`: `games/human/ID.json`. Only finished 1894 games are kept. The raw files
+stay out of git, because they hold other players' user names and chat. Commit the list of
+ids, `games/human.txt`, so the set can be fetched again. Use the games three ways.
+
+**Traces.** Convert each game with `bin/oracle recorded` into `traces/human.txt.gz`,
+committed, a few MB, and replay it in `cargo test`. Recorded games are the best test the
+simulator has, because people made every move and the site accepted it. Converting also
+checks the oracle, since it refuses any human move missing from its legal list.
+
+Some old games will not replay on the pinned engine, because the site has changed rules or
+fixed bugs since they were played. Set those aside and list them, with the engine's error,
+in `docs/human-games.md`. This is the only kind of skip allowed: the engine is the
+authority, not the old game. A game that the engine replays but the oracle or simulator
+gets wrong is a fault to fix, as in step 1.
+
+Name players by seat (A, B, C, D) in the traces. The site's user names are not needed.
+
+**Starting positions.** A fair test can start from positions in human games instead of a
+fresh setup. Use the start of a stock or operating round, with the same seat rotation. This
+tests play in the kinds of positions people reach, and lets a test focus on one stage of
+the game, such as the end.
+
+**Diagnostics.** These are reported, not targets:
+
+- **Agreement:** how often the bot's move matches the human move, overall and for the
+  eventual winner's moves. Positions where the bot disagrees with everyone are worth a look
+  with `why`.
+- **Foresight:** how often the player the evaluation ranks first goes on to win, by stage
+  of the game. This measures the evaluation directly, without playing a game. It is also
+  the number a learned model (step 5) would try to beat.
 
 ## The fair test
 
-**Bots.** A bot is defined by its code, a weights file and its noise. Nothing about it
-changes during a test. Every part of the evaluation has a weight, and a weight of 0 turns
-the part off, so a bot without a part is just another weights file. The report names each
-bot, plus the git commit (and whether the tree is dirty), so any line in
+**Bots.** A bot is defined by its code, a weights file, its beam width and its noise.
+Nothing about it changes during a test. Every part of the evaluation has a weight, and a
+weight of 0 turns the part off, so a bot without a part is just another weights file. The
+report names each bot, plus the git commit (and whether the tree is dirty), so any line in
 `docs/fair-tests.md` can be run again. A random player, which picks uniformly among the
 legal moves, is also available.
 
-**Deals.** A deal is a setup (major and teleport) plus a seed for the players' random
-numbers. Deal `d` uses setup `d mod 10`, cycling through all ten, so setup luck evens out.
+**Deals.** A deal is a starting position plus a seed for the players' random numbers. A
+fresh deal `d` uses setup `d mod 10`, cycling through all ten, so setup luck evens out.
+Deals from human games cycle through the chosen positions in the same way.
 
 **Seats.** To test bot A against bot B with n players, play every deal n times, with A in
 each seat in turn and copies of B in the others. This cancels any advantage of seating. A
@@ -81,9 +123,9 @@ threads.
 
 A run, and the layout of its report (the numbers here are made up):
 
-    cargo run --release -p bot --bin fairtest -- --a base --b no-growth --players 3 --deals 734
+    cargo run --release -p bot --bin fairtest -- --a base --b no-frontier --players 3 --deals 734
 
-    A base noise=0   B no-growth noise=0   commit f648559
+    A base beam=8 noise=0   B no-frontier beam=8 noise=0   commit f648559
     3 players, 734 deals, 2202 games, seed 1
     win     35.9% ± 1.0   even 33.3%   by seat 37.1 35.8 34.8
     share   34.6% ± 0.3
@@ -92,20 +134,36 @@ A run, and the layout of its report (the numbers here are made up):
 
 ## The bot
 
-**One move ahead.** For each candidate move, the bot applies it to a copy of the state,
-scores the result from the deciding player's point of view, and plays the best. The
-candidates are the legal moves. A move with an amount is tried at a few amounts: both ends
-and a handful in between. Avoid rules for particular kinds of decision. The exception is a
-move whose result only shows later, like a bid, where the other players decide the outcome.
-Keep those exceptions few, and say why in a comment.
+**A whole turn ahead.** A turn is every decision the acting entity makes before another
+entity acts, or the game ends:
 
-The reason for this shape: the later steps search ahead, and a search needs a function that
-scores a position. The evaluation written here is that function, and step 5's learned model
-will replace it. Formulas tied to kinds of decision, as in the Ruby bot, do not fit into a
-search.
+- in an operating round, a company's lays, token, run, dividend and train purchases,
+  including what its president pays in a forced purchase
+- in a stock round, a player's sales and purchases
+- in the auction, one bid or pass
+
+The bot searches the rest of the current turn and plays the first move of the best
+complete turn it finds. This lets it see moves that only pay together: two lays, a lay and
+the token it opens, a sale that pays for a purchase, withholding to buy a train.
+
+The search is a beam. At each depth, extend every kept line by each candidate move, score
+the new positions, and keep the best `beam` lines. When a line's turn ends, score it as a
+complete turn. Complete turns compete only with each other, and the best one wins. Cap
+lines at 12 moves. A beam of 1 is plain one-move look-ahead.
+
+The candidates are the legal moves. A move with an amount is tried at a few amounts: both
+ends and a handful in between. Avoid rules for particular kinds of decision. The exception
+is a move whose result only shows later, like a bid, where the other players decide the
+outcome. Keep those exceptions few, and say why in a comment.
+
+The bot keeps no plan between decisions. It searches again at every decision, so it stays
+a plain function of the position. That repeats some work, but it is simple.
+
+Scoring positions is what a deeper search needs too. The evaluation written here is that
+function, and step 5's learned model will replace it.
 
 **Who decides.** In operating rounds the acting entity is a company. Judge from its
-president's point of view, including in forced train purchases and bankruptcy.
+president's point of view.
 
 **The evaluation** is a score in money. A finished game scores actual worth. It is built in
 parts, in this order, each with a weight:
@@ -119,22 +177,36 @@ parts, in this order, each with a weight:
    that will need a train it cannot afford is a debt of its president, who must pay for it.
 4. **Growth.** Track and tokens that raise revenue once the company has longer trains,
    measured as its best run with a longer train than it owns.
-5. **Rivals.** Subtract the best rival's score, so that holding back the leader counts.
+5. **Frontier.** The value of places a company's loose track ends point at but do not reach
+   yet: what is there (an offboard, a city, a town), less the cost of building there. Only
+   the best few count. Without this part, track built toward a city two lays away scores
+   nothing, and a whole turn of search cannot see a turn ahead. Start with the hexes next to
+   loose ends, as `Router#frontier` in `lib/router.rb` does. Look further only if a fair test
+   says it helps.
+6. **Rivals.** Subtract the best rival's score, so that holding back the leader counts.
 
 Add another part only if the bot plays something plainly silly without it, and hold it to
 the same test.
 
-**Noise** (optional) multiplies each candidate's score by 1 ± noise, drawn from the
+**Noise** (optional) multiplies each complete turn's score by 1 ± noise, drawn from the
 decision's random numbers.
 
-**Ties** go to the first candidate in legal-move order, so the bot is repeatable.
+**Ties** go to the line whose moves come first in legal-move order, so the bot is
+repeatable.
 
 ## Easy to get wrong
 
-- The evaluation runs mid-turn: after a lay but before the token and the run, or halfway
-  through a stock round. Read revenue from the map as it is, not from the last run.
+- A turn ends when the acting entity changes. That includes decisions that interrupt a
+  turn, such as the other companies choosing sides of a split city at the end of a turn.
+- The beam scores unfinished lines too, after a sale but before the purchase it pays for,
+  or after a lay but before its token. A first move that looks poor alone survives only if
+  it makes the beam. That is why the beam is wider than 1, and why the frontier part
+  matters.
 - A company without trains has no run yet but will buy one. Income must estimate what it
   will earn then, or the bot never starts a company.
+- A company's treasury does not count toward anyone's worth at the end. Money spent on track
+  or tokens is money that cannot buy a train, and the train-life part must make that cost
+  visible, or the bot will spend freely.
 - Evaluate the state after `apply` instead of predicting a move's effects. One train
   purchase can change the phase and rust trains all over the table.
 - A price reaching 450 ends the game in the middle of a round. A finished game scores
@@ -149,10 +221,14 @@ decision's random numbers.
   `choose(&State, &Bot, &mut Rng) -> Move`. The players are an enum with two variants, bot
   and random. There is still no need for a trait.
 - Weights are plain text, one `name value` per line, in `bot/weights/`.
-- Routing the bot needs, such as a best run with a given set of trains, goes in `sim`'s
-  router, next to the best-run search that step 1 already tests.
-- A `why` tool prints every candidate and its score at a trace position. It answers "why
-  did it do that?".
+- Routing the bot needs, such as a best run with a given set of trains and the frontier,
+  goes in `sim`'s router, next to the best-run search that step 1 already tests.
+- The search scores many positions that differ from their parent by one move, and most
+  moves change only a few companies' revenue. Recompute only theirs. This is part of the
+  design, not later speed work, because the search costs several times what one move of
+  look-ahead does.
+- A `why` tool prints the lines the search kept at a trace position, each with its score
+  broken down by part. It answers "why did it do that?".
 - `fairtest` lives in `bot/src/bin/`. Use `std::thread::scope` with a shared counter for
   the next game, and store results by game number so the report does not depend on
   scheduling.
@@ -162,14 +238,19 @@ decision's random numbers.
 Each stage ends with a test that passes and a commit. For bot stages, put the fair-test
 result in the commit message.
 
-1. **The fair test, with random players.** Build deals, seats, scoring, statistics and the
-   report. Pass the checks in "Done when" item 1, using random players with different salts
-   for the scatter check.
-2. **The bot's frame.** Add candidates, amounts, one move of look-ahead, the worth-only
+1. **Human games.** Convert the fetched games to `traces/human.txt.gz` and replay them in
+   `cargo test`. Any fault found here is a step 1 fault, fixed the step 1
+   way.
+2. **The fair test, with random players.** Build deals (fresh and from human games), seats,
+   scoring, statistics and the report. Pass the checks in "Done when" item 2, using random
+   players with different salts for the scatter check.
+3. **The bot's frame.** Add candidates, amounts, the whole-turn beam, the worth-only
    evaluation and the `why` tool. Run 1,000 games through `bin/oracle check`.
-3. **The parts**, one at a time. Each gets its own fair test against the bot without it,
-   recorded in `docs/fair-tests.md`, and its own commit.
-4. **Finish.** Run the random-player check and the benchmarks.
+4. **The parts**, one at a time. Each gets its own fair test against the bot without it,
+   recorded in `docs/fair-tests.md`, and its own commit. Once all the parts are in, test the
+   beam against a beam of 1, and pick the width the fair test supports.
+5. **Finish.** Run the diagnostics on human games, the random-player check and the
+   benchmarks.
 
 ## Benchmarks
 
@@ -178,18 +259,20 @@ bot game takes about 1.1 s.
 
 | Benchmark | Target |
 |---|---|
-| Bot game, three players, start to finish | under 200 ms |
-| Bot decision, slowest | under 20 ms |
-| Fair test, 2,200 games on 14 cores | under 1 minute |
+| Evaluation of one position, after a one-move change | under 50 µs |
+| Bot decision at the start of an operating turn, slowest | under 100 ms |
+| Bot game, three players, start to finish | under 2 s |
+| Fair test, 2,200 games on 14 cores | under 5 minutes |
 
-One move of look-ahead over every tile lay, with a best run per company each time, may miss
-these targets. Most moves change only a few companies' revenue, so recompute only theirs.
-That speed work comes after the bot works.
+The beam width trades speed for strength. The fair test decides which width is worth it.
 
 ## Not in this step
 
-- Searching more than one move ahead.
-- Tuning weights automatically, and neural networks.
+- Searching past the end of the turn, which includes the other players' replies. That is
+  where most stock-round tricks live, and it is step 3.
+- Track plans over several turns (step 4).
+- Learning from human games or self-play: tuning weights automatically, imitation, and
+  neural networks. Human games become training data in step 5.
 - Tests that stop early once the answer is clear.
 - Any work on the Ruby bot.
 - Other 18xx titles.
