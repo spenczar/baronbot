@@ -72,6 +72,7 @@ The simulator does not offer a home of a company that has not yet operated, Pari
 Legal moves changed at 1,074 positions in 1,051 of the 10,000 random games, and 153 games
 were cut where a random player had chosen such a home; in 1,000 bot games, 190 positions in
 171 games, 48 cut; in the self-play games, 25 positions in 24 games, 5 cut; in
-`traces/random.txt.gz`, 10 positions in 10 games, `random-63` cut. Two human games had LF
-choose Paris before PLM operated and no longer import (`docs/human-games.md`). The test
+`traces/random.txt.gz`, 10 positions in 10 games, `random-63` cut. Of 197 human games, six
+no longer import: in five LF chose Paris before PLM operated, and in one LB chose D15 before
+AG did (`docs/human-games.md`). People do pick these homes on the site. The test
 `a_late_home_is_never_a_home_of_one_yet_to_operate` pins it.

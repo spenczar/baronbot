@@ -20,19 +20,24 @@ gave the same trace, byte for byte, for every game that shows its setup.
 
 Players can end a game early with the site's `end_game` action. It is not a move, so the
 trace stops just before it with `end`. The importer still checks the final worths there.
+Of the 187 games in the trace, 22 ended this way:
 
-- 269640: ended at SR5
-- 271002: ended at OR4.2
-- 271217: abandoned after the first bid (left out: see below)
-- 272403: ended at SR3
-- 272702: ended at OR5.2
-- 273957: abandoned after the first bid (left out: see below)
-- 275041: ended at SR5
+- in the auction: 265684
+- in a stock round: 263576 (SR1), 259726 (SR2), 255129, 258843, 272403 (SR3), 256466,
+  256882, 257782, 265720, 269640, 275041 (SR5), 252331, 261099 (SR6)
+- in an operating round: 258619 (OR4.1), 256536, 271002 (OR4.2), 251478 (OR4.3), 258468,
+  258721, 268141, 272702 (OR5.2)
 
 ## Games left out
 
-- 271217 and 273957 end before the setup shows: they replay under several setups, and the
-  importer cannot tell which one the seed drew. They are one position each and of no use.
-- 271320 (move 213) and 273444 (move 395): LF chose Paris for its home before PLM had
-  operated. The site allows it, but rules 11.3.3 do not, and neither does the simulator
-  (`docs/engine-quirks.md`).
+Ten of the 197 games do not import:
+
+- 267107, 267522, 271217 and 273957 end before the setup shows: they replay under several
+  setups, and the importer cannot tell which one the seed drew. They are a position or two
+  each and of no use.
+- 264681 (move 248), 267495 (move 360), 268738 (move 283), 271320 (move 213) and 273444
+  (move 395): LF chose Paris for its home before PLM had operated. 261691 (move 331): LB
+  chose D15, AG's home, before AG had operated. The site allows both, but rules 11.3.3 do
+  not, and neither does the simulator (`docs/engine-quirks.md`).
+
+No game failed for any other reason, including the oldest, from game 249321 on.
