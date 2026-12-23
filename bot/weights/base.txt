@@ -2,3 +2,4 @@
 # train_life and price are built but off: each lost its fair test (docs/fair-tests.md).
 worth 1
 income 1
+rivals 1

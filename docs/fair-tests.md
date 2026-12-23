@@ -201,6 +201,39 @@ copies without it:
     margin  -1940 ± 51
     ended   450: 2134  bankrupt: 11  last set: 57   moves 895   stalled deals 0
 
-So `bot/weights/base.txt` is worth and income. The same test at 100 deals ran with no
+So `bot/weights/base.txt` became worth and income. The same test at 100 deals ran with no
 stalled deals, and against the bot without income 2 of 100 deals stalled, down from 13,
 both in the auction.
+
+## Rivals
+
+On worth and income, the other parts against the base bot (A is the base, B adds the
+part):
+
+    fairtest --a base --b base,train_life=1 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base train_life=1 beam=8 noise=0.002 salt=0   commit 0ca5956
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     58.3% ± 1.9   even 33.3%   by seat 62.0 63.5 49.5
+    share   35.7% ± 0.2
+    margin  +556 ± 108
+    ended   450: 410  bankrupt: 2  last set: 188   moves 966   stalled deals 0
+
+    fairtest --a base --b base,rivals=1 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base rivals=1 beam=8 noise=0.002 salt=0   commit 0ca5956
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     9.0% ± 1.1   even 33.3%   by seat 1.0 20.0 6.0
+    share   29.4% ± 0.2
+    margin  -2137 ± 82
+    ended   450: 398  bankrupt: 68  last set: 134   moves 882   stalled deals 0
+
+    fairtest --a base --b base,price=1 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base price=1 beam=8 noise=0.002 salt=0   commit 0ca5956
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     51.0% ± 1.7   even 33.3%   by seat 48.0 55.5 49.5
+    share   34.8% ± 0.1
+    margin  +18 ± 86
+    ended   450: 592  bankrupt: 0  last set: 8   moves 892   stalled deals 0
+
+Train life and price still lose. Rivals wins by 22 standard errors, so base is now worth,
+income and rivals. With rivals, holding back the leader counts: the bots rust each other's
+trains and push each other into bankruptcy, as people do.
