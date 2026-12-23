@@ -106,8 +106,7 @@ impl State {
 
     /// G1894::Round::Stock#sold_out_stock_movement, at the end of a stock round: each
     /// sold-out company's price rises a row, one more if its president and treasury hold 80%,
-    /// and one more if it starts in the gray area. Bots also run it on copies, to see how
-    /// soon a price will reach 450 and end the game.
+    /// and one more if it starts in the gray area.
     pub fn sold_out_movement(&mut self) {
         let mut list: Vec<usize> = self
             .corporations()
@@ -118,14 +117,32 @@ impl State {
             if !self.corps[c].has_price || !self.sold_out(c) {
                 continue;
             }
-            if self.unlimited(c) {
-                self.move_up(c);
+            self.sold_out_rise(c);
+        }
+    }
+
+    /// The prices `sold_out_movement` leaves, without working out the order the companies
+    /// move in. Each company's rise depends only on its own price and holders, so the order
+    /// decides nothing but the order of arrival on shared market spaces. Bots play the market
+    /// forward on copies, to see how soon a price will reach 450 and end the game, and there
+    /// only the prices matter.
+    pub fn sold_out_prices(&mut self) {
+        for c in self.corporations() {
+            let k = &self.corps[c];
+            if k.floated && k.has_price && self.sold_out(c) {
+                self.sold_out_rise(c);
             }
+        }
+    }
+
+    fn sold_out_rise(&mut self, c: usize) {
+        if self.unlimited(c) {
             self.move_up(c);
-            let owner = self.owner(c).map_or(0, |p| self.num_shares(p, c));
-            if owner + self.corps[c].reserved as u32 >= 8 {
-                self.move_up(c);
-            }
+        }
+        self.move_up(c);
+        let owner = self.owner(c).map_or(0, |p| self.num_shares(p, c));
+        if owner + self.corps[c].reserved as u32 >= 8 {
+            self.move_up(c);
         }
     }
 

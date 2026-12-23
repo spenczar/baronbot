@@ -36,6 +36,58 @@ pub fn paths(t: usize, rotation: u8) -> impl Iterator<Item = (u8, u8)> {
         .map(move |&(a, b)| (rotate(a, rotation), rotate(b, rotation)))
 }
 
+/// The most paths any tile has.
+pub const MAX_PATHS: usize = 6;
+
+/// A tile's paths at one rotation, worked out once. A graph walk asks the same questions of
+/// the same few hexes over and over, and answering them from the tile each time was much of
+/// its cost.
+pub struct Laid {
+    /// the path ends, rotated, in the tile's order
+    pub ends: [(u8, u8); MAX_PATHS],
+    pub npaths: usize,
+    /// by edge, the paths with an end there, a bit each
+    pub at_edge: [u8; 6],
+    /// edges that more than one path leaves by (Tile#converging_exit?), a bit each
+    pub converging: u8,
+}
+
+/// `Laid` for every tile at every rotation, at `tile * 6 + rotation`.
+pub fn laid_table() -> &'static [Laid] {
+    static TABLE: std::sync::OnceLock<Vec<Laid>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut v = Vec::with_capacity(TILES.len() * 6);
+        for (t, tile) in TILES.iter().enumerate() {
+            for r in 0..6 {
+                let mut x = Laid {
+                    ends: [(0, 0); MAX_PATHS],
+                    npaths: tile.paths.len(),
+                    at_edge: [0; 6],
+                    converging: 0,
+                };
+                assert!(x.npaths <= MAX_PATHS, "tile {} has too many paths", t);
+                let mut leaving = [0; 6];
+                for (p, (a, b)) in paths(t, r).enumerate() {
+                    x.ends[p] = (a, b);
+                    for e in [a, b] {
+                        if is_edge(e) {
+                            x.at_edge[e as usize] |= 1 << p;
+                            leaving[e as usize] += 1;
+                        }
+                    }
+                }
+                for (e, &n) in leaving.iter().enumerate() {
+                    if n > 1 {
+                        x.converging |= 1 << e;
+                    }
+                }
+                v.push(x);
+            }
+        }
+        v
+    })
+}
+
 /// Edges with track, as a bit mask.
 pub fn exits(t: usize, rotation: u8) -> u8 {
     let mut m = 0;

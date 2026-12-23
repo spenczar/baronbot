@@ -118,6 +118,22 @@ pub struct HexState {
     pub tile_res: [u8; 2],
 }
 
+/// Whether two maps have the same track and tokens: every hex's tile, rotation, tokens and
+/// slots, which is all that routes and graphs read. Caches of them ask this often, and it
+/// goes through every hex without stopping at the first difference, which is quicker than
+/// stopping.
+pub fn same_track(a: &[HexState; NHEXES], b: &[HexState; NHEXES]) -> bool {
+    let mut diff = 0;
+    for (x, y) in a.iter().zip(b) {
+        for i in 0..2 {
+            diff |= u32::from_le_bytes(x.tokens[i]) ^ u32::from_le_bytes(y.tokens[i]);
+        }
+        diff |= u32::from_le_bytes([x.tile, x.rot, x.nslots[0], x.nslots[1]])
+            ^ u32::from_le_bytes([y.tile, y.rot, y.nslots[0], y.nslots[1]]);
+    }
+    diff == 0
+}
+
 /// A token waiting for its city: whose, where, and which of the company's tokens.
 #[derive(Clone, Copy, Debug)]
 pub struct Pending {
@@ -760,7 +776,7 @@ impl State {
     }
 
     /// game.corporations: the late two join when the 5+1 train is bought.
-    pub fn corporations(&self) -> impl Iterator<Item = usize> {
+    pub fn corporations(&self) -> impl Iterator<Item = usize> + use<> {
         let n = if self.late_available {
             NCORPS
         } else {

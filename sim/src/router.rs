@@ -4,6 +4,7 @@
 //! hexsides it crosses. A route grows from one of the company's tokens in both directions,
 //! and no two chains of a route, or routes of a run, may share a hexside.
 
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -18,9 +19,17 @@ struct Sides([u64; 8]);
 
 impl Hash for Sides {
     fn hash<H: Hasher>(&self, h: &mut H) {
-        for &x in &self.0 {
-            h.write_u64(x);
+        // the words folded apart from each other, so the processor can work on all of them at
+        // once, and then mixed as one
+        let mut x = 0u64;
+        for (i, &w) in self.0.iter().enumerate() {
+            x = x.wrapping_add(
+                (w ^ i as u64)
+                    .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    .rotate_left(29),
+            );
         }
+        h.write_u64(x);
     }
 }
 
@@ -46,6 +55,12 @@ impl Hasher for SidesHasher {
 }
 
 type SidesMap = HashMap<Sides, u32, BuildHasherDefault<SidesHasher>>;
+
+/// The routes found for one train: the best revenue for each set of hexsides.
+struct Record {
+    limit: (u8, u8),
+    map: SidesMap,
+}
 
 /// A set of node indexes.
 #[derive(Clone)]
@@ -73,7 +88,12 @@ impl Sides {
         s
     }
     fn meets(&self, o: &Sides) -> bool {
-        self.0.iter().zip(o.0.iter()).any(|(a, b)| a & b != 0)
+        // every word, without stopping early, which the processor does faster
+        let mut x = 0;
+        for (a, b) in self.0.iter().zip(o.0.iter()) {
+            x |= a & b;
+        }
+        x != 0
     }
     fn or(&self, o: &Sides) -> Sides {
         let mut s = *self;
@@ -96,6 +116,8 @@ fn side(h: usize, e: u8) -> usize {
 
 struct Node {
     hex: usize,
+    /// its end on the tile: CITY, TOWN or OFFBOARD plus its index
+    end: u8,
     value: u32,
     offboard: bool,
     town: bool,
@@ -112,10 +134,14 @@ struct Chain {
 
 struct Router<'a> {
     s: &'a State,
+    /// `map::laid_table`
+    laid: &'static [map::Laid],
     nodes: Vec<Node>,
     /// node index by hex and node bit
     index: Vec<[usize; 12]>,
-    chains: Vec<Vec<Chain>>,
+    /// the chains from each node, found the first time a route reaches it: a company's
+    /// routes reach only its own part of the map
+    chains: Vec<OnceCell<Vec<Chain>>>,
 }
 
 fn node_slot(end: u8) -> usize {
@@ -131,6 +157,7 @@ impl<'a> Router<'a> {
         let level = PHASE_TILES[s.phase as usize] as usize - 1;
         let mut r = Router {
             s,
+            laid: map::laid_table(),
             nodes: Vec::new(),
             index: vec![[usize::MAX; 12]; NHEXES],
             chains: Vec::new(),
@@ -151,6 +178,7 @@ impl<'a> Router<'a> {
                     r.index[h][node_slot(end)] = r.nodes.len();
                     let mut node = Node {
                         hex: h,
+                        end,
                         value: 0,
                         offboard: false,
                         town: false,
@@ -183,43 +211,39 @@ impl<'a> Router<'a> {
                 }
             }
         }
-        for i in 0..r.nodes.len() {
-            let c = r.chains_from(i);
-            r.chains.push(c);
-        }
+        r.chains = (0..r.nodes.len()).map(|_| OnceCell::new()).collect();
         r
     }
 
-    fn node_end(&self, i: usize) -> u8 {
-        let h = self.nodes[i].hex;
-        let k = self.index[h].iter().position(|&x| x == i).unwrap();
-        match k {
-            0..4 => CITY + k as u8,
-            4..8 => TOWN + (k - 4) as u8,
-            _ => OFFBOARD + (k - 8) as u8,
-        }
+    /// The paths on hex `h`, as laid.
+    fn laid(&self, h: usize) -> &'static map::Laid {
+        let hs = &self.s.hexes[h];
+        &self.laid[hs.tile as usize * 6 + hs.rot as usize]
     }
 
-    fn paths_of(&self, h: usize) -> Vec<(u8, u8)> {
-        let hs = &self.s.hexes[h];
-        map::paths(hs.tile as usize, hs.rot).collect()
+    fn chains(&self, i: usize) -> &[Chain] {
+        self.chains[i].get_or_init(|| self.chains_from(i))
     }
 
     /// Router#chains_from.
     fn chains_from(&self, i: usize) -> Vec<Chain> {
         let h = self.nodes[i].hex;
-        let end = self.node_end(i);
+        let end = self.nodes[i].end;
         let mut out = Vec::new();
-        for (p, (a, b)) in self.paths_of(h).into_iter().enumerate() {
+        let mut seen = Vec::new();
+        let t = self.laid(h);
+        for (p, &(a, b)) in t.ends[..t.npaths].iter().enumerate() {
             if a != end && b != end {
                 continue;
             }
-            let edges: Vec<u8> = [a, b].into_iter().filter(|&e| map::is_edge(e)).collect();
-            if edges.len() != 1 {
-                continue;
-            }
-            let e = edges[0];
-            let mut seen = vec![(h, p)];
+            // the path from the node must leave by an edge
+            let e = match (map::is_edge(a), map::is_edge(b)) {
+                (true, false) => a,
+                (false, true) => b,
+                _ => continue,
+            };
+            seen.clear();
+            seen.push((h, p));
             self.walk(i, h, e, Sides::bit(side(h, e)), &mut seen, &mut out);
         }
         out
@@ -240,10 +264,13 @@ impl<'a> Router<'a> {
         }
         let other = other as usize;
         let entry = (e + 3) % 6;
-        for (p, (a, b)) in self.paths_of(other).into_iter().enumerate() {
-            if a != entry && b != entry {
-                continue;
-            }
+        let t = self.laid(other);
+        // the paths that meet the edge, in tile order
+        let mut paths = t.at_edge[entry as usize];
+        while paths != 0 {
+            let p = paths.trailing_zeros() as usize;
+            paths &= paths - 1;
+            let (a, b) = t.ends[p];
             if seen.contains(&(other, p)) {
                 continue;
             }
@@ -265,8 +292,8 @@ impl<'a> Router<'a> {
         }
     }
 
-    fn fits(&self, ids: &[usize], limit: (u8, u8)) -> bool {
-        let n = ids.len();
+    /// Whether a route of `n` stops, `towns` of them towns, fits a train.
+    fn fits(n: usize, towns: usize, limit: (u8, u8)) -> bool {
         let (l0, l1) = (limit.0 as usize, limit.1 as usize);
         if n > l0 {
             return false;
@@ -274,7 +301,6 @@ impl<'a> Router<'a> {
         if l1 >= l0 {
             return true;
         }
-        let towns = ids.iter().filter(|&&i| self.nodes[i].town).count();
         n - towns + towns.saturating_sub(l0 - l1) <= l1
     }
 
@@ -318,32 +344,50 @@ impl<'a> Router<'a> {
         sum
     }
 
+    /// `value` from a route's running totals; None for the case they do not cover.
+    fn value_of(t: &Tally, bonus: bool) -> Option<u32> {
+        let mut sum = t.sum;
+        if t.lux {
+            sum += t.max;
+        }
+        if t.neth && t.far {
+            sum += 100;
+        }
+        if bonus && t.londons > 0 {
+            if t.londons > 1 {
+                return None;
+            }
+            sum += t.max_outside_london;
+        }
+        Some(sum)
+    }
+
     fn blocked(&self, i: usize, c: usize) -> bool {
         let n = &self.nodes[i];
         n.offboard
             || (n.slots > 0 && n.ntokens >= n.slots && !n.tokens[..n.ntokens].contains(&(c as u8)))
     }
 
-    /// Router#routes: the best revenue for each set of hexsides one train could use, best
-    /// first. `results` is scratch space, kept between calls to save allocating it.
-    fn routes(&self, c: usize, limit: (u8, u8), results: &mut SidesMap) -> Vec<(Sides, u32)> {
-        results.clear();
-        self.grow_all(c, limit, Some(results));
-        let mut list: Vec<(Sides, u32)> = Vec::with_capacity(results.len());
-        list.extend(results.drain());
-        // only the best total over these lists is ever used, which their order cannot change
-        list.sort_unstable_by_key(|x| Reverse(x.1));
-        list
+    /// Router#routes for each record's train: the best revenue for each set of hexsides one
+    /// train could use. Every route a shorter train runs is one a longer train also grows
+    /// on its way, so one search, as far as the longest train goes, finds them all.
+    fn routes(&self, c: usize, records: &mut [Record]) {
+        let longest = records.iter().map(|x| x.limit).max_by_key(|l| l.0).unwrap();
+        for x in records.iter_mut() {
+            x.map.clear();
+        }
+        self.grow_all(c, longest, records);
     }
 
     /// The best revenue one train could earn: `routes(..)[0]` without keeping the routes.
     fn best_route(&self, c: usize, limit: (u8, u8)) -> u32 {
-        self.grow_all(c, limit, None)
+        self.grow_all(c, limit, &mut [])
     }
 
-    /// Grows every route from every token of the company, recording each set of hexsides in
-    /// `results` if given, and returns the best revenue.
-    fn grow_all(&self, c: usize, limit: (u8, u8), mut results: Option<&mut SidesMap>) -> u32 {
+    /// Grows every route from every token of the company, as far as `limit` allows,
+    /// recording each set of hexsides in the records whose trains could run it, and returns
+    /// the best revenue a train with `limit` could earn.
+    fn grow_all(&self, c: usize, limit: (u8, u8), records: &mut [Record]) -> u32 {
         let k = &self.s.corps[c];
         let ferry = k.ferry;
         let bonus = {
@@ -379,14 +423,57 @@ impl<'a> Router<'a> {
                 seen,
                 nseen: 1,
                 ids: Vec::new(),
-                results: results.as_deref_mut(),
+                records: &mut *records,
                 best,
             };
-            g.grow(Sides::default(), false);
+            g.grow(
+                Sides::default(),
+                false,
+                Tally::default().with(&self.nodes[token]),
+            );
             best = g.best;
             banned.add(token);
         }
         best
+    }
+}
+
+/// A route's stops as running totals, so that scoring a route as it grows does not go
+/// over all its stops again: the router scores every route it grows.
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    towns: usize,
+    sum: u32,
+    max: u32,
+    /// the best stop outside London, which the London bonus adds
+    max_outside_london: u32,
+    londons: u8,
+    lux: bool,
+    neth: bool,
+    far: bool,
+}
+
+impl Tally {
+    /// The totals with one more stop, counted as `Router::value` counts it.
+    fn with(mut self, n: &Node) -> Tally {
+        self.towns += n.town as usize;
+        self.sum += n.value;
+        self.max = self.max.max(n.value);
+        let h = n.hex as u8;
+        if h == LONDON_HEX {
+            self.londons += 1;
+        } else {
+            self.max_outside_london = self.max_outside_london.max(n.value);
+        }
+        if h == LUXEMBOURG_HEX {
+            self.lux = true;
+            self.far = true;
+        } else if h == NETHERLANDS_HEX {
+            self.neth = true;
+        } else if h == CENTRE_BOURGOGNE_HEX || h == GREAT_BRITAIN_HEX {
+            self.far = true;
+        }
+        self
     }
 }
 
@@ -403,32 +490,39 @@ struct Grow<'r, 'a> {
     back: Vec<usize>,
     seen: Nodes,
     nseen: usize,
-    /// the route being scored, kept to save allocating one per step
+    /// the route being scored when its totals cannot say, kept to save allocating one
     ids: Vec<usize>,
-    results: Option<&'r mut SidesMap>,
+    records: &'r mut [Record],
     best: u32,
 }
 
 impl Grow<'_, '_> {
-    fn grow(&mut self, mask: Sides, second: bool) {
+    fn grow(&mut self, mask: Sides, second: bool, tally: Tally) {
         let size = self.nseen;
-        if size > 1 {
-            let mut ids = std::mem::take(&mut self.ids);
-            ids.clear();
-            ids.extend(self.front.iter().rev());
-            ids.push(self.token);
-            ids.extend_from_slice(&self.back);
-            if self.r.fits(&ids, self.limit) {
+        let fits = |limit| Router::fits(size, tally.towns, limit);
+        let longest = fits(self.limit);
+        if size > 1 && (longest || self.records.iter().any(|x| fits(x.limit))) {
+            let rev = Router::value_of(&tally, self.bonus).unwrap_or_else(|| {
+                let mut ids = std::mem::take(&mut self.ids);
+                ids.clear();
+                ids.extend(self.front.iter().rev());
+                ids.push(self.token);
+                ids.extend_from_slice(&self.back);
                 let rev = self.r.value(&ids, self.bonus);
+                self.ids = ids;
+                rev
+            });
+            if longest {
                 self.best = self.best.max(rev);
-                if let Some(results) = self.results.as_deref_mut() {
-                    let e = results.entry(mask).or_insert(0);
+            }
+            for x in self.records.iter_mut() {
+                if fits(x.limit) {
+                    let e = x.map.entry(mask).or_insert(0);
                     if *e < rev {
                         *e = rev;
                     }
                 }
             }
-            self.ids = ids;
         }
         if size >= self.limit.0 as usize {
             return;
@@ -442,7 +536,7 @@ impl Grow<'_, '_> {
             if !arm.is_empty() && self.r.blocked(tip, self.c) {
                 continue;
             }
-            for ch in &self.r.chains[tip] {
+            for ch in self.r.chains(tip) {
                 let nxt = ch.to;
                 if ch.mask.meets(&mask) || self.seen.has(nxt) || self.banned.has(nxt) {
                     continue;
@@ -456,13 +550,14 @@ impl Grow<'_, '_> {
                 }
                 self.seen.add(nxt);
                 self.nseen += 1;
+                let more = tally.with(&self.r.nodes[nxt]);
                 if is_front {
                     self.front.push(nxt);
-                    self.grow(mask.or(&ch.mask), false);
+                    self.grow(mask.or(&ch.mask), false, more);
                     self.front.pop();
                 } else {
                     self.back.push(nxt);
-                    self.grow(mask.or(&ch.mask), true);
+                    self.grow(mask.or(&ch.mask), true, more);
                     self.back.pop();
                 }
                 self.seen.remove(nxt);
@@ -498,8 +593,18 @@ pub struct Routes<'a> {
     lists: Vec<Option<Vec<(Sides, u32)>>>,
     /// a train's best run alone, by company and train kind
     best: Vec<Option<u32>>,
-    scratch: SidesMap,
 }
+
+thread_local! {
+    /// Maps to record routes in, kept from one search to the next: growing a fresh one to
+    /// hold thousands of routes took longer than the search that filled it.
+    static SPARE: RefCell<Vec<SidesMap>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Spare maps kept, and the most routes a kept map may have had room for. A map grown
+/// for a D's routes can take a lot of memory, which is better given back.
+const SPARES: usize = 4;
+const SPARE_ROOM: usize = 1 << 16;
 
 impl<'a> Routes<'a> {
     pub fn new(s: &'a State) -> Routes<'a> {
@@ -507,7 +612,6 @@ impl<'a> Routes<'a> {
             r: Router::new(s),
             lists: vec![None; NCORPS * NTRAINS],
             best: vec![None; NCORPS * NTRAINS],
-            scratch: SidesMap::default(),
         }
     }
 
@@ -527,10 +631,29 @@ impl<'a> Routes<'a> {
         }
         let mut sorted = kinds.to_vec();
         sorted.sort_by_key(|&t| Reverse(TRAIN_STOPS[t as usize].0));
+        let mut missing: Vec<u8> = Vec::new();
         for &t in &sorted {
-            let i = c * NTRAINS + t as usize;
-            if self.lists[i].is_none() {
-                self.lists[i] = Some(self.r.routes(c, TRAIN_STOPS[t as usize], &mut self.scratch));
+            if self.lists[c * NTRAINS + t as usize].is_none() && !missing.contains(&t) {
+                missing.push(t);
+            }
+        }
+        if !missing.is_empty() {
+            let mut records: Vec<Record> = missing
+                .iter()
+                .map(|&t| Record {
+                    limit: TRAIN_STOPS[t as usize],
+                    map: SPARE.with(|x| x.borrow_mut().pop()).unwrap_or_default(),
+                })
+                .collect();
+            self.r.routes(c, &mut records);
+            for (&t, mut x) in missing.iter().zip(records) {
+                self.lists[c * NTRAINS + t as usize] = Some(best_first(&mut x.map));
+                SPARE.with(|spare| {
+                    let mut spare = spare.borrow_mut();
+                    if spare.len() < SPARES && x.map.capacity() <= SPARE_ROOM {
+                        spare.push(x.map);
+                    }
+                });
             }
         }
         let lists: Vec<&[(Sides, u32)]> = sorted
@@ -545,6 +668,37 @@ impl<'a> Routes<'a> {
         pick(&lists, &tops, 0, Sides::default(), 0, &mut best);
         best
     }
+}
+
+/// The routes in a record, best first, leaving it empty.
+fn best_first(map: &mut SidesMap) -> Vec<(Sides, u32)> {
+    // Only the best total over these lists is ever used, which the order of routes with the
+    // same revenue cannot change. Revenues are small numbers, so long lists are counted into
+    // place rather than sorted.
+    let raw: Vec<(Sides, u32)> = map.drain().collect();
+    let top = raw.iter().map(|x| x.1).max().unwrap_or(0) as usize;
+    if raw.len() < 256 || top > 8 * raw.len() {
+        let mut order: Vec<(Reverse<u32>, u32)> = (0..raw.len())
+            .map(|i| (Reverse(raw[i].1), i as u32))
+            .collect();
+        order.sort_unstable();
+        return order.iter().map(|&(_, i)| raw[i as usize]).collect();
+    }
+    // where each revenue's routes start, best first
+    let mut at = vec![0; top + 2];
+    for x in &raw {
+        at[top - x.1 as usize + 1] += 1;
+    }
+    for i in 1..at.len() {
+        at[i] += at[i - 1];
+    }
+    let mut out = vec![(Sides::default(), 0); raw.len()];
+    for x in raw {
+        let i = &mut at[top - x.1 as usize];
+        out[*i] = x;
+        *i += 1;
+    }
+    out
 }
 
 /// Router#best's search over one route per train, with no shared hexsides.
@@ -563,14 +717,14 @@ fn pick(
         return;
     }
     let rest: u32 = tops[i + 1..].iter().sum();
-    for &(mask, rev) in lists[i] {
+    for (mask, rev) in lists[i] {
         if total + rev + rest <= *best {
             break;
         }
         if mask.meets(&used) {
             continue;
         }
-        pick(lists, tops, i + 1, used.or(&mask), total + rev, best);
+        pick(lists, tops, i + 1, used.or(mask), total + rev, best);
     }
     pick(lists, tops, i + 1, used, total, best);
 }

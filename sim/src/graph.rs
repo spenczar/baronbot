@@ -10,6 +10,7 @@ use crate::map::{self, CITY, OFFBOARD, TOWN};
 use crate::state::*;
 
 /// What Graph#compute finds for one company.
+#[derive(Clone, Copy)]
 pub struct Graph {
     /// connected_hexes: edges by hex, as a mask; bit 7 marks a hex as connected at all
     pub hexes: [u8; NHEXES],
@@ -49,6 +50,8 @@ pub fn neighbor_mask(h: usize) -> u8 {
 
 struct Walk<'a> {
     s: &'a State,
+    /// `map::laid_table`
+    laid: &'static [map::Laid],
     corp: usize,
     visited_nodes: [u16; NHEXES],
     visited_paths: [u8; NHEXES],
@@ -61,28 +64,33 @@ struct Walk<'a> {
     g: Graph,
 }
 
+/// A graph already found, and everything it was found from: the track and tokens on the map
+/// (`same_track`), and the company's ferry marker. Nothing else goes into a graph, so one
+/// found again is never stale.
+struct Found {
+    corp: usize,
+    ferry: bool,
+    hexes: [HexState; NHEXES],
+    graph: Graph,
+}
+
+const FOUND_SIZE: usize = 8;
+
+struct FoundList {
+    list: Vec<Found>,
+    /// where the next one goes once the list is full
+    next: usize,
+}
+
+thread_local! {
+    /// The last graphs found. Playing one move asks for the same company's graph several
+    /// times over, on a map that the move may not even have changed, and bots ask again
+    /// when they look at the position.
+    static FOUND: std::cell::RefCell<FoundList> =
+        const { std::cell::RefCell::new(FoundList { list: Vec::new(), next: 0 }) };
+}
+
 impl State {
-    /// The path ends of path `p` on hex `h`, as laid.
-    fn path_ends(&self, h: usize, p: usize) -> (u8, u8) {
-        let hs = &self.hexes[h];
-        let (a, b) = TILES[hs.tile as usize].paths[p];
-        (map::rotate(a, hs.rot), map::rotate(b, hs.rot))
-    }
-
-    fn npaths(&self, h: usize) -> usize {
-        TILES[self.hexes[h].tile as usize].paths.len()
-    }
-
-    /// Tile#converging_exit?: more than one path leaves the tile by this edge.
-    fn converging_exit(&self, h: usize, e: u8) -> bool {
-        let mut n = 0;
-        for p in 0..self.npaths(h) {
-            let (a, b) = self.path_ends(h, p);
-            n += (a == e) as u32 + (b == e) as u32;
-        }
-        n > 1
-    }
-
     /// Node#blocks?: a full city without this company's token, an offboard, or London
     /// without a ferry marker (G1894::Game#block_london).
     pub fn node_blocks(&self, h: usize, end: u8, c: usize) -> bool {
@@ -102,8 +110,39 @@ impl State {
 
     /// Graph#compute for company `c`.
     pub fn graph(&self, c: usize) -> Graph {
+        let ferry = self.corps[c].ferry;
+        FOUND.with(|f| {
+            let mut f = f.borrow_mut();
+            let hit = f
+                .list
+                .iter()
+                .find(|x| x.corp == c && x.ferry == ferry && same_track(&x.hexes, &self.hexes));
+            if let Some(x) = hit {
+                return x.graph;
+            }
+            let g = self.walk_graph(c);
+            let found = Found {
+                corp: c,
+                ferry,
+                hexes: self.hexes,
+                graph: g,
+            };
+            // the oldest makes way
+            if f.list.len() < FOUND_SIZE {
+                f.list.push(found);
+            } else {
+                let i = f.next;
+                f.list[i] = found;
+            }
+            f.next = (f.next + 1) % FOUND_SIZE;
+            g
+        })
+    }
+
+    fn walk_graph(&self, c: usize) -> Graph {
         let mut w = Walk {
             s: self,
+            laid: map::laid_table(),
             corp: c,
             visited_nodes: [0; NHEXES],
             visited_paths: [0; NHEXES],
@@ -205,14 +244,20 @@ impl State {
 }
 
 impl Walk<'_> {
+    /// The paths on hex `h`, as laid.
+    fn laid(&self, h: usize) -> &'static map::Laid {
+        let hs = &self.s.hexes[h];
+        &self.laid[hs.tile as usize * 6 + hs.rot as usize]
+    }
+
     fn walk_node(&mut self, h: usize, n: u8, converging_path: bool) {
         let bit = node_bit(n);
         if self.visited_nodes[h] & bit != 0 {
             return;
         }
         self.visited_nodes[h] |= bit;
-        for p in 0..self.s.npaths(h) {
-            let (a, b) = self.s.path_ends(h, p);
+        let t = self.laid(h);
+        for (p, &(a, b)) in t.ends[..t.npaths].iter().enumerate() {
             if a == n || b == n {
                 self.walk_path(h, p, NONE, converging_path, (h, n), converging_path);
             }
@@ -236,7 +281,8 @@ impl Walk<'_> {
         if self.visited_paths[h] & (1 << p) != 0 {
             return;
         }
-        let (a, b) = self.s.path_ends(h, p);
+        let t = self.laid(h);
+        let (a, b) = t.ends[p];
         for e in [a, b] {
             if map::is_edge(e) && self.counter[h][e as usize] > 0 {
                 return;
@@ -263,12 +309,13 @@ impl Walk<'_> {
             let nb = nb as usize;
             self.counter[h][e as usize] += 1;
             let ne = (e + 3) % 6;
-            let conv = converging || self.s.converging_exit(h, e);
-            for np in 0..self.s.npaths(nb) {
-                let (x, y) = self.s.path_ends(nb, np);
-                if x == ne || y == ne {
-                    self.walk_path(nb, np, ne, conv, origin, node_converging);
-                }
+            let conv = converging || t.converging & (1 << e) != 0;
+            // the neighbour's paths that meet this edge, in tile order
+            let mut paths = self.laid(nb).at_edge[ne as usize];
+            while paths != 0 {
+                let np = paths.trailing_zeros() as usize;
+                paths &= paths - 1;
+                self.walk_path(nb, np, ne, conv, origin, node_converging);
             }
             self.counter[h][e as usize] -= 1;
         }
