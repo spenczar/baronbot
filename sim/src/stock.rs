@@ -80,25 +80,7 @@ impl State {
     }
 
     fn finish_stock(&mut self) {
-        let mut list: Vec<usize> = self
-            .corporations()
-            .filter(|&c| self.corps[c].floated)
-            .collect();
-        list.sort_by_key(|&c| self.sort_key(c));
-        for c in list {
-            if !self.corps[c].has_price || !self.sold_out(c) {
-                continue;
-            }
-            // G1894::Round::Stock#sold_out_stock_movement
-            if self.unlimited(c) {
-                self.move_up(c);
-            }
-            self.move_up(c);
-            let owner = self.owner(c).map_or(0, |p| self.num_shares(p, c));
-            if owner + self.corps[c].reserved as u32 >= 8 {
-                self.move_up(c);
-            }
-        }
+        self.sold_out_movement();
         if self.max_reached || self.out_of_turns() {
             self.finished = true;
             return;
@@ -120,6 +102,31 @@ impl State {
             self.skip_track = true;
         }
         self.start_operating(1);
+    }
+
+    /// G1894::Round::Stock#sold_out_stock_movement, at the end of a stock round: each
+    /// sold-out company's price rises a row, one more if its president and treasury hold 80%,
+    /// and one more if it starts in the gray area. Bots also run it on copies, to see how
+    /// soon a price will reach 450 and end the game.
+    pub fn sold_out_movement(&mut self) {
+        let mut list: Vec<usize> = self
+            .corporations()
+            .filter(|&c| self.corps[c].floated)
+            .collect();
+        list.sort_by_key(|&c| self.sort_key(c));
+        for c in list {
+            if !self.corps[c].has_price || !self.sold_out(c) {
+                continue;
+            }
+            if self.unlimited(c) {
+                self.move_up(c);
+            }
+            self.move_up(c);
+            let owner = self.owner(c).map_or(0, |p| self.num_shares(p, c));
+            if owner + self.corps[c].reserved as u32 >= 8 {
+                self.move_up(c);
+            }
+        }
     }
 
     /// Every share is held by players or redeemed.
