@@ -187,3 +187,20 @@ free train, both with the filter above (a switch since removed):
 A small gain, two standard errors, and the same direction as 200 deals (35.2% ± 0.9).
 Without the filter it was even (33.2% ± 1.4). Nearly every game now ends at 450, where
 human games end in Purple: the next thing to look at.
+
+## Price, again
+
+With trains no longer passed around, the price part loses. The base bot with it, against
+copies without it:
+
+    fairtest --a base --b base,price=0
+    A base beam=8 noise=0.002 salt=0   B base price=0 beam=8 noise=0.002 salt=0   commit d1ebddb
+    3 players, 734 deals, 2202 games, seed 1, fresh setups
+    win     24.2% ± 0.9   even 33.3%   by seat 26.7 28.1 17.8
+    share   32.1% ± 0.1
+    margin  -1940 ± 51
+    ended   450: 2134  bankrupt: 11  last set: 57   moves 895   stalled deals 0
+
+So `bot/weights/base.txt` is worth and income. The same test at 100 deals ran with no
+stalled deals, and against the bot without income 2 of 100 deals stalled, down from 13,
+both in the auction.
