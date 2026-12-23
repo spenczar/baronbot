@@ -1,5 +1,4 @@
-//! The best revenue a company's trains can earn: lib/router.rb in exact mode, which the
-//! oracle uses for the `run 0..best` move.
+//! The best revenue a company's trains can earn, which tops the `run 0..best` move.
 //!
 //! Stops are nodes on track; a chain is plain track joining two of them, and carries the
 //! hexsides it crosses. A route grows from one of the company's tokens in both directions,

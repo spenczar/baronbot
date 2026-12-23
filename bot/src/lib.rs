@@ -7,3 +7,4 @@ pub mod player;
 pub mod rng;
 pub mod search;
 pub mod starts;
+pub mod table;

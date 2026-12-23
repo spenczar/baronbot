@@ -140,7 +140,7 @@ impl State {
             w.local = [0; NHEXES];
             let (h, n) = roots[k];
             w.walk_node(h, n, false);
-            // every stop here is mandatory (bin/gen-data checks), so two of them make a route
+            // every stop in 1894 is mandatory (checked when data.rs was generated), so two make a route
             if !w.g.route_train_purchase {
                 let stops: u32 = w.local.iter().map(|x| x.count_ones()).sum();
                 if stops > 1 {

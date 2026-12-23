@@ -2,7 +2,7 @@
 
 use crate::data::{LAID_TILES, TILES, TileDef};
 
-/// Path ends as bin/gen-data writes them.
+/// Path ends as data.rs encodes them.
 pub const CITY: u8 = 10;
 pub const TOWN: u8 = 20;
 pub const OFFBOARD: u8 = 30;

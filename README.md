@@ -1,94 +1,85 @@
 # 1894 lab
 
-Play 1894 a turn at a time from any point in a finished game, compare plans, and train
-bots by self-play. The Ruby tools below run on the open-source 18xx.games engine, the code
-that runs the site. The bots run on a Rust simulator that was built to match that engine
-move for move.
+Play 1894 a turn at a time from any point in a finished game, compare plans, and build bots
+that are worth playing against. Everything runs on a Rust simulator of the game, which was
+built to match the 18xx.games engine (the code that runs the site) on every position of
+more than 12,000 games, and now stands on its own.
 
 ## Set up
 
-Needs Ruby 3.1 or later, git and a Unix shell. No gems.
+Needs a recent Rust toolchain and a Unix shell.
 
-    ./setup.sh
-
-This downloads the engine at a fixed commit and runs a short self-test.
+    cargo build --release
+    cargo test --release
 
 ## Take turns
 
-    bin/play games/278947.json --marks                      # points you can start from
-    bin/play games/278947.json --at SR10 --seat C           # play one seat, bots play the rest
-    bin/play games/278947.json --at OR8.1/CFOR --seat all   # control everyone
-    bin/play                                                # new game against two bots
+    target/release/play games/278947.json --marks                      # points you can start from
+    target/release/play games/278947.json --at SR10 --seat C           # play one seat, bots play the rest
+    target/release/play games/278947.json --at OR8.1/CFOR --seat all   # control everyone
+    target/release/play                                                # new game against two bots
 
-`moves` lists what is legal, `lays B9` prices every tile that fits a hex, `undo` steps
-back, `go SR10` lets the bots play forward, `save FILE` keeps the branch. Saved files are
-in the site's hotseat format, so "Import hotseat game" on 18xx.games should open them on
-the real map. Type `help` for the rest.
+`moves` lists what is legal, and a move is typed the way it is listed (`lay 57 2 E10`,
+`buy PLM ipo`); the start of one is enough when nothing else matches. `lays E16` shows what
+each tile there would do for the company's run, `undo` steps back, `go SR10` lets the bots
+play forward, and `save FILE` keeps the branch, which `play FILE` picks up again. Type
+`help` for the rest. `--bot` picks the bot, as `fairtest` names them.
 
 ## Compare plans
 
-    bin/whatif games/278947.json --at SR10/C --games 40 \
+    target/release/whatif games/278947.json --at SR10/C --games 40 \
       --plan "as played: sell Est 2; sell LB 1; sell AG 2; sell Nord 1; sell CFOR 4; sell LF 3; buy Belge" \
       --plan "gray zone: sell Ouest 3; sell LF 3; sell Est 1; sell Nord 1; buy Belge"
 
-Each plan is played, then bots finish the game many times with some randomness. A gap
-smaller than about twice the +/- figures is noise.
+Each plan is played, then bots finish the game many times with some randomness. Every plan
+meets the same deals. A gap smaller than about twice the ± figures is noise.
 
-## Train the bots
+## Measure bots
 
-    bin/learn --rounds 20 --out weights/mine.json
-    bin/learn --from games/278947.json --at SR7,OR8.1 --start weights/learned.json --out weights/late.json
-    bin/play --weights weights/mine.json
+    target/release/fairtest --a base --b base,price=0      # one bot against copies of another
+    target/release/why traces/human.txt.gz 273544 40 base  # what the bot weighed at a position
 
-`WORKERS=8` sets how many games run at once (default: all cores).
+`docs/02-fair-test.md` explains the test; results go in `docs/fair-tests.md`.
 
 ## Other games
 
-    bin/import log.txt --players A,B,C --out games/mine.json
-
-Paste the game log into a file and give the players in seating order. "Copy Game Data" on
-the site's Tools tab gives JSON that works with no import.
+Finished games come from the site as JSON ("Copy Game Data" on a game's Tools tab). `play`
+and `whatif` open them directly. To add them to the human-game traces, see
+`docs/human-games.md`.
 
 ## How it works
 
-| File | Job |
+| Where | Job |
 |---|---|
-| `lib/table.rb` | One game: load, branch, play an action, save |
-| `lib/log_import.rb` | Rebuilds actions from a text log, comparing every line the engine prints with the log |
-| `lib/router.rb` | Finds the best routes, on the real map or with one tile swapped |
-| `lib/bot.rb` | Scores each choice with a formula that has 18 weights |
-| `lib/runner.rb` | Plays games to the end, many at once |
-| `lib/learner.rb` | Tunes the weights by self-play |
-| `lib/commands.rb` | The text commands |
-
-The learner makes random variations of the current best weights. Each variation plays
-against copies of the current best on the same deals. It averages the top few and keeps
-the result only if it wins again on fresh deals.
+| `sim/` | The simulator: positions, legal moves, routes. The authority on the rules |
+| `sim/src/import.rs` | Reads the site's games, checking every move and the final result |
+| `sim/examples/` | `import` and `retrace` for traces, `show` for one position, `bench` |
+| `bot/src/search.rs`, `eval.rs` | The bot: a beam search over a whole turn, scored by a hand-built evaluation |
+| `bot/src/fair.rs` | The fair test |
+| `bot/src/bin/` | `play`, `whatif`, `fairtest`, `why` |
+| `traces/` | Regression games: a fingerprint of every position |
 
 ## Limits
 
-- The bots are decent, not expert. They value shares by expected dividends and final price
-  and do not plan several turns ahead. They rarely cooperate to hold a leader back, so new
-  games between bots often end early at 450.
-- They judge a tile by this turn's effect plus a guess at growth. They will not see a plan
-  like caging AG in Gent.
-- `whatif` tells you which plan does better against these bots. Strong humans may answer
+- The bot is young. It looks one whole turn ahead and judges the rest with a formula, so it
+  does not plan track over several turns or hold back a leader on purpose, and its games
+  usually end at 450, where human games end in Purple.
+- `whatif` tells you which plan does better against this bot. Strong humans may answer
   differently.
-- They ignore the special powers of the LRC, Antwerpen and Liege privates.
+- The site's engine has a few quirks the simulator does not copy (`docs/engine-quirks.md`).
 
 ## Where it goes next
 
 1. **A fast simulator in Rust**, tested against the engine move by move. Spec:
-   `docs/01-simulator.md`. About 70% of a bot game goes on routes and legal tiles, and copying
-   a position takes 0.3 s, so nothing further is practical until this is done. Done: it
+   `docs/01-simulator.md`. The Ruby prototype spent 70% of a game on routes and legal tiles
+   and took 0.3 s to copy a position, so nothing further was practical. Done: it
    matched the engine on every position of more than 12,000 games, and is now the authority
    on the rules. It leaves out the engine's stale caches (`docs/engine-quirks.md`).
 2. **A fair test.** Frozen bots, the same deals from every seat, and enough games: about 2,200
-   to spot a two-point gain in win rate. Spec: `docs/02-fair-test.md`.
-3. **Look-ahead** for shares, trains and dividends, with the present bot suggesting tiles.
+   to spot a two-point gain in win rate, and a first Rust bot to measure with it. Spec:
+   `docs/02-fair-test.md`. Under way: the bot searches a whole turn and scores positions by
+   worth, expected income and where prices are heading (`docs/fair-tests.md`).
+3. **Look-ahead** for shares, trains and dividends beyond the current turn.
 4. **Track plans** that span several turns.
 5. **A learned model** of each player's chance of winning, trained on look-ahead games and
    hundreds of human games, and used to guide the search.
-
-Finished games from the site become simulator traces with
-`cargo run --release -p sim --example import` (`docs/human-games.md`).

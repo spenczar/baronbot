@@ -1,4 +1,5 @@
-//! The static data against facts the engine derives (written by bin/gen-data).
+//! The static data against facts the engine derives (data_check.txt, written with data.rs by
+//! the retired bin/gen-data).
 
 use sim::data::{HEX_NAMES, LAID_TILES, NEIGHBORS, NONE, TILES};
 use sim::map;

@@ -1,4 +1,4 @@
-//! The state text both sides must produce (lib/oracle.rb, Oracle#state).
+//! The state text the traces fingerprint (docs/01-simulator.md).
 
 use std::fmt::Write;
 

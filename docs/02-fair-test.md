@@ -10,9 +10,8 @@ Two things, both on the Rust simulator:
 Every later step (look-ahead, track plans, a learned model) claims to make the bot stronger,
 and this test is how each claim gets checked.
 
-The Ruby bot in `lib/bot.rb` is retired. It is not a reference, and nothing here has to
-agree with it. Borrow any idea from it that looks good. It stays only because `bin/play` and
-`bin/whatif` use it.
+The Ruby bot that came before (`lib/bot.rb`, now deleted; git history has it) is not a
+reference, and nothing here has to agree with it. Borrow any idea from it that looks good.
 
 The Ruby learner shows why the test matters. It accepts new weights when they beat the
 champion over 36 games by 0.2 points of score share. Over 36 games the standard error of a

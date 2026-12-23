@@ -117,8 +117,8 @@ so **every operating turn also tests the route finder**.
 
 ## Rules that are easy to get wrong
 
-These were checked against the engine source. File names are under `engine/lib/engine/`,
-which `setup.sh` still fetches.
+These were checked against the engine source (github.com/tobymao/18xx at commit
+030f6adc35e6345840bc9af30e905ff031a29e60). File names are under `lib/engine/` there.
 The 1894 code is `game/g_1894/`, about 1,900 lines, and it leans on shared code in `step/`,
 `round/`, `share_pool.rb`, `stock_market.rb`, `graph.rb` and `game/base.rb`.
 
@@ -198,11 +198,11 @@ Suggestions, except the first two, which matter for what comes later.
 - `State` has no logging, no history and no randomness. Anything needed to replay a game
   lives outside it.
 - Static data (map, tiles, market, trains) is generated from the Ruby source by a small
-  script, never typed by hand.
+  script, never typed by hand. (It was: `bin/gen-data`, retired once the data was final.)
 - Precompute, for each tile and rotation, which sides and cities connect. Hexsides on a route
   become bits in a fixed-size mask, so testing two routes for shared track is one AND.
-- The route finder must be exact. `lib/router.rb` is a working reference: turn on `exact:` to
-  search everything.
+- The route finder must be exact. `lib/router.rb` (now retired) was a working reference:
+  turn on `exact:` to search everything.
 
 ```rust
 // crate sim

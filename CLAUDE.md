@@ -10,24 +10,23 @@ step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tes
 
 ## Commands
 
-    cargo test --release        # the simulator against the traces
+    cargo test --release        # the simulator against the traces, and the bot's tests
     cargo run --release -p sim --example show -- FILE GAME N     # one position: state and legal moves
     cargo run --release -p sim --example import -- --seats --out OUT GAME.json...   # site games as traces
     cargo run --release -p sim --example retrace -- IN OUT       # rewrite a trace after a rule change
     target/release/fairtest --a X --b Y   # one bot against copies of another (docs/02-fair-test.md)
-    ./setup.sh                  # fetch the engine for the Ruby tools, run a short self-test
+    target/release/play, whatif, why      # take turns, compare plans, see the bot's reasons (README.md)
 
 ## Layout
 
 - `sim/`: the Rust simulator, a crate in the workspace at the root. It is the authority on
   the rules (`docs/01-simulator.md`).
-- `engine/`: the 18xx.games engine, fetched by `setup.sh` and ignored by git. The simulator
-  was built against it and no longer needs it; it is there to read and for the Ruby tools.
-  **Never edit it.** Its own `CLAUDE.md` and `AGENTS.md` are for people working on the
-  website and do not apply here.
-- `lib/`, `bin/`: the Ruby tools from before the simulator (`bin/play`, `bin/whatif`), which
-  run on the engine.
-- `bot/`: the Rust bot and the fair test (once they exist).
+- `bot/`: the Rust bot, the fair test, and the tools built on them (`play`, `whatif`, `why`).
+- The 18xx.games engine (github.com/tobymao/18xx at commit
+  030f6adc35e6345840bc9af30e905ff031a29e60) is where the rules were checked; file names in
+  comments are paths in it. A copy may sit in `engine/`, ignored by git. **Never edit it.**
+  Its own `CLAUDE.md` and `AGENTS.md` are for people working on the website and do not
+  apply here.
 - `traces/`: regression games, a fingerprint of every position. Rewrite them with `retrace`
   only for a deliberate change to the rules.
 - `games/278947.json`: a real three-player game, a useful source of realistic positions.
@@ -48,10 +47,10 @@ step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tes
   says how many positions changed.
 - When a rule surprises you, add a small test named after it, with a comment giving the
   engine file it comes from.
-- `lib/bot.rb` is a retired prototype. Nothing needs to match it or stay compatible with it.
 - A bot change counts as better only after it wins a fair test.
-- Static data in `sim/src/data.rs` is generated from the engine's source by `bin/gen-data`.
-  Do not type tiles, map or prices by hand.
+- Static data in `sim/src/data.rs` was generated from the engine's source and is checked by
+  `sim/tests/data.rs`. Do not retype tiles, map or prices; change them only to fix a proven
+  error.
 - Correctness before speed. Optimize only when every trace passes, and back it with a
   benchmark.
 - Commit at the end of each stage in the spec, with the match rate or fair-test result in
@@ -63,5 +62,4 @@ step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tes
   reason. Tests, examples and benchmarks may use dev-dependencies (gzip, SHA-256).
   `cargo fmt` and `cargo clippy` clean. Plain functions over a flat `Copy` `State`. No
   traits until there are two implementations.
-- Ruby: no gems, so `setup.sh` stays the only install step.
 - Comments say why. Names use the game's words: par, float, treasury, market, token.

@@ -37,7 +37,7 @@ pub const TRAIN_RATE: usize = 1;
 const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
-/// From the Ruby bot (lib/bot.rb, NEW_COMPANY_REVENUE).
+/// From the retired Ruby bot's NEW_COMPANY_REVENUE.
 const NEW_COMPANY_REVENUE: [f64; 7] = [60.0, 120.0, 150.0, 220.0, 250.0, 250.0, 230.0];
 
 /// The 6 train starts phase Red, which closes the privates; the D starts Purple, which
