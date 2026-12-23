@@ -31,17 +31,26 @@ module Trace
     "#{out.join("\n")}\n\n"
   end
 
-  # a finished game from the site as text
-  def recorded(path)
+  # a finished game from the site as text. seats: name the players A, B, C, D instead of by
+  # their user names, which the traces do not need
+  def recorded(path, seats: false)
     d = JSON.parse(File.read(path))
-    names = d['players'].to_h { |p| [p['id'], p['name'].gsub(/\s/, '_')] }
+    names = d['players'].each_with_index.to_h { |p, i| [p['id'], seats ? 'ABCD'[i] : p['name'].gsub(/\s/, '_')] }
     keep, = GAME_1894.filtered_actions(d['actions'])
     junk = ->(a) { a['type'].match?(/\Aprogram|message|log/) }
     acts = d['actions'].select.with_index { |_, i| keep[i] }.flat_map { |a| [a.except('auto_actions'), *a['auto_actions']] }.reject(&junk)
     table = Table.new(names, seed: d['settings']['seed'], id: d['id'])
     o = Oracle.new(table)
     out = head(File.basename(path, '.json'), table.game, d['settings']['seed'])
+    last = acts.size
     acts.each_with_index do |a, i|
+      # players can agree to end a game early; that is not a move, so the trace stops there
+      if a['type'] == 'end_game'
+        last = i
+        out << row(o, i, 'end')
+        table.play(a)
+        break
+      end
       raise "#{path}: move #{i} (#{o.text(a)}) is not listed as legal" unless o.legal?(o.text(a))
 
       out << row(o, i, o.text(a))
@@ -49,7 +58,7 @@ module Trace
     end
     raise "#{path}: replay does not match" unless table.game.result.transform_keys(&:to_s) == d['result']
 
-    out << row(o, acts.size, 'end')
+    out << row(o, last, 'end') if last == acts.size
     "#{out.join("\n")}\n\n"
   end
 

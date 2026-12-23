@@ -47,6 +47,12 @@ fn recorded() {
     check("traces/recorded.txt.gz");
 }
 
+/// Finished games played by people on the site (docs/02-fair-test.md, "Human games").
+#[test]
+fn human() {
+    check("traces/human.txt.gz");
+}
+
 #[test]
 fn random() {
     check("traces/random.txt.gz");
