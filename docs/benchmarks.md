@@ -44,3 +44,49 @@ What each one measures:
 
 No optimization was needed to meet these targets. What there is came from speeding up the
 bot.
+
+## Bot
+
+The benchmarks from `docs/02-fair-test.md`, on the same machine, before and after the work
+to speed up the bot, which changed no move: the fair tests and bot games below give the same
+reports and traces byte for byte. Each pair was run in turn on a quiet machine, the "before"
+at commit 5d22b53.
+
+| Benchmark | Target | Before | Now |
+|---|---|---|---|
+| Evaluation of one position, after a one-move change, mean | under 50 µs | 36 µs | 17 µs |
+| Bot decision at the start of an operating turn, slowest | under 100 ms | 813 ms | 269 ms |
+| Bot game, three players, start to finish | under 2 s | 2.00 s | 0.75 s |
+| Fair test, 2,202 games on 14 cores | under 5 minutes | 381 s | 147 s |
+
+The first two come from
+
+    cargo run --release -p bot --example botbench
+
+on the 3,531 positions of `traces/human.txt.gz`, 424 of them at the start of an operating
+turn. Its other rows, before and after: the router for every company's trains, mean 41 to
+17 µs; an evaluation's median, 2.2 µs to 584 ns, and its 99th percentile, 496 to 184 µs; a
+decision at the start of an operating turn, mean 15.8 to 6.6 ms and 99th percentile 203 to
+73 ms; any decision, mean 2.8 to 1.3 ms. The bot game is the mean over 30 games of
+`fairtest --a base --b base,price=0 --deals 10 --threads 1`, and the fair test is
+`fairtest --a base --b base,price=0`.
+
+Where the time went before, from a profile of fair-test games: 82% in evaluating positions.
+Inside that, 46% went to revenue (25% to routing trains, 10% to setting up the router, 8% to
+keys for the revenue cache), 17% to the evaluation's key for the map, which it hashed a byte
+at a time, and 12% to playing the market forward, mostly to allocating and sorting a list of
+companies at every position scored. Playing moves took 11%, most of it walking graphs, the
+same company's graph several times for each move.
+
+The changes, besides those to the simulator above: the key for the map is hashed a hex at a
+time, and the last one is kept, because positions scored one after another mostly share a
+map; the revenue cache uses its keys, already mixed, as their own hashes; the market is
+played forward with `State::sold_out_prices`, which skips the sort; and an evaluation counts
+each player's shares once rather than once for each part. The fair test went from 381 to
+257 s with the simulator's changes alone, and to 147 s with these.
+
+The slowest decision still misses its target. D trains have no limit on stops, so in a big
+late network the router finds hundreds of thousands of routes for them, and the bot asks
+again for each tile lay it weighs. The same decisions make the longest games, but they do
+not hold up the end of a fair test: its 14 threads are busy about 98% of the run, before and
+after.

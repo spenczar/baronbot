@@ -2,11 +2,15 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use sim::data::{
     COMPANY_MAJOR, COMPANY_VALUE, LONDON_BONUS_FERRY_SUPPLY_HEX, NONE, TRAIN_PRICE, TRAIN_RUSTS_ON,
 };
-use sim::{MAX_PLAYERS, NCOMPANIES, NCORPS, NMINORS, NORD, NTRAINS, Round, Routes, SQG, State};
+use sim::{
+    HexState, MAX_PLAYERS, NCOMPANIES, NCORPS, NHEXES, NMINORS, NORD, NTRAINS, Round, Routes, SQG,
+    State, same_track,
+};
 
 use crate::rng::mix;
 
@@ -179,7 +183,7 @@ fn future(s: &State, w: &Weights, horizon: f64) -> Future {
     let mut ended = false;
     'game: while (played as f64) < total.round() {
         if set_left == 0 {
-            t.sold_out_movement();
+            t.sold_out_prices();
             if t.max_reached {
                 ended = true;
                 break;
@@ -233,30 +237,66 @@ fn done_this_round(s: &State, c: usize) -> bool {
 
 // ---- revenue -------------------------------------------------------------------
 
+/// The keys here come out of `mix` already well spread, so they can be their own hashes.
+/// The standard hasher guards against keys chosen to collide, which nothing here needs, and
+/// it cost more than the lookups it served.
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("only u64 keys are hashed")
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = x;
+    }
+}
+
 thread_local! {
     /// Best runs already found, by map, company and trains. Most positions a search scores
     /// differ from their parent by a move that leaves the map alone.
-    static REVENUE: RefCell<HashMap<u64, u32>> = RefCell::new(HashMap::new());
+    static REVENUE: RefCell<HashMap<u64, u32, BuildHasherDefault<KeyHasher>>> =
+        RefCell::new(HashMap::default());
+}
+
+thread_local! {
+    /// The last map fingerprinted, and its key. Most positions a search scores have the
+    /// same map as the one before, and comparing maps is quicker than fingerprinting one.
+    static LAST_MAP: RefCell<Option<(u8, [HexState; NHEXES], u64)>> = const { RefCell::new(None) };
 }
 
 /// A fingerprint of everything on the map a route depends on.
 fn map_key(s: &State) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |b: u8| {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    };
-    eat(s.phase);
-    for x in &s.hexes {
-        eat(x.tile);
-        eat(x.rot);
-        for city in &x.tokens {
-            for &t in city {
-                eat(t);
-            }
+    LAST_MAP.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((phase, hexes, key)) = &*last
+            && *phase == s.phase
+            && same_track(hexes, &s.hexes)
+        {
+            return *key;
         }
-        eat(x.nslots[0]);
-        eat(x.nslots[1]);
+        let key = fingerprint(s);
+        *last = Some((s.phase, s.hexes, key));
+        key
+    })
+}
+
+/// `map_key` worked out. It goes a hex at a time rather than a byte at a time, and the hexes
+/// are mixed apart from each other, which lets the processor work on several at once.
+fn fingerprint(s: &State) -> u64 {
+    let mut h = mix(s.phase as u64, 0x4d41_5000);
+    for (i, x) in s.hexes.iter().enumerate() {
+        let [a, b] = x.tokens;
+        let tokens = u64::from(u32::from_le_bytes(a)) | u64::from(u32::from_le_bytes(b)) << 32;
+        let rest = x.tile as u64
+            | (x.rot as u64) << 8
+            | (x.nslots[0] as u64) << 16
+            | (x.nslots[1] as u64) << 24
+            | (i as u64) << 32;
+        h = h.wrapping_add(mix(tokens, rest));
     }
     h
 }
@@ -588,16 +628,22 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
     }
     let f = future(s, w, horizon);
     let o = outlook(s, w, f.ors);
+    // every part below asks for each holding
+    let mut shares = [[0.0; NCORPS]; MAX_PLAYERS];
+    for (p, row) in shares.iter_mut().enumerate().take(s.n()) {
+        for (c, x) in row.iter_mut().enumerate() {
+            *x = s.num_shares(p, c) as f64;
+        }
+    }
     for (p, row) in v.iter_mut().enumerate().take(s.n()) {
-        let mut income: f64 = (0..NCORPS)
-            .map(|c| s.num_shares(p, c) as f64 * o.per_share[c])
-            .sum();
+        let shares = &shares[p];
+        let mut income: f64 = (0..NCORPS).map(|c| shares[c] * o.per_share[c]).sum();
         // `worth` counts these shares at nothing until the par is chosen. A bid credits them
         // at PAR_GUESS (`bid_value`), so winning must keep that, or settling the auction,
         // between the win and the par, looks like losing the shares, and nobody buys.
         for c in 0..NCORPS {
             if !s.corps[c].ipoed {
-                income += s.num_shares(p, c) as f64 * PAR_GUESS;
+                income += shares[c] * PAR_GUESS;
             }
         }
         for co in 0..NCOMPANIES {
@@ -614,7 +660,7 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
         row[INCOME] = income;
         let mut life = 0.0;
         for c in 0..NCORPS {
-            life += s.num_shares(p, c) as f64 * o.rust[c];
+            life += shares[c] * o.rust[c];
             if s.owner(c) == Some(p) {
                 life -= o.debt[c];
             }
@@ -623,7 +669,7 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
         let mut rise = 0.0;
         for c in 0..NCORPS {
             if s.corps[c].has_price {
-                rise += s.num_shares(p, c) as f64 * (f.prices[c] - s.price(c) as f64);
+                rise += shares[c] * (f.prices[c] - s.price(c) as f64);
             }
         }
         row[PRICE] = rise;
