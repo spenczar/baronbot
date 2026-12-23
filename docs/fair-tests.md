@@ -144,3 +144,46 @@ come, count at 100 either way. Against the old behaviour (a switch since removed
 No stronger, and kept as a fix: in the first 40 deals against the bot without income, the
 games stuck in the auction went from 5 to 1. The one left is the bot without income holding
 the only free cash and seeing no value in the cheapest private.
+
+## Trains between one's own companies
+
+The long games against the bot without price never reached Purple. Companies that one
+player ran sold each other their trains, so none was ever forced to buy from the depot. In
+1,000 bot games there were 70 trades between companies a game, against 5 in the 54 human
+games, and 14 depot buys against 21. Followed through one game, Belge and AG, with one
+president, took all of each other's trains in their train steps from OR5.2 on, so each was
+bare at its next run and neither ran again. Each position assumed the bare company would
+buy from the depot next, so every trade looked good.
+
+Now a player trades between its own companies only in desperation (the buyer has no train
+and its treasury cannot pay for the cheapest) or to open a slot (the seller is at its train
+limit). Against free trading (a switch since removed):
+
+    fairtest --a base --b base,old_shuffle=1 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base old_shuffle=1 beam=8 noise=0.002 salt=0   commit 5474f21 (dirty)
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     38.7% ± 1.6   even 33.3%   by seat 44.0 44.5 27.5
+    share   34.1% ± 0.1
+    margin  -776 ± 80
+    ended   450: 581  bankrupt: 0  last set: 19   moves 964   stalled deals 0
+
+In 140 games of the base bot against itself, trades between companies went from 53 a game
+to 2.8, and depot buys stayed at 18.
+
+A company without a train used to count the cheapest depot train as free from its next
+operating round, which is what made a trade look like a train counted twice. Now its
+president pays what its treasury lacks (rules 7.3.7.3), against the share of revenue that
+train brings, so a forced buy that pays off, like a late D, still scores well. Against the
+free train, both with the filter above (a switch since removed):
+
+    fairtest --a base --b base,old_trainless=1
+    A base beam=8 noise=0.002 salt=0   B base old_trainless=1 beam=8 noise=0.002 salt=0   commit 5474f21 (dirty)
+    3 players, 734 deals, 2202 games, seed 1, fresh setups
+    win     34.3% ± 0.5   even 33.3%   by seat 37.7 38.7 26.4
+    share   33.4% ± 0.0
+    margin  -925 ± 23
+    ended   450: 2184  bankrupt: 0  last set: 18   moves 879   stalled deals 0
+
+A small gain, two standard errors, and the same direction as 200 deals (35.2% ± 0.9).
+Without the filter it was even (33.2% ± 1.4). Nearly every game now ends at 450, where
+human games end in Purple: the next thing to look at.

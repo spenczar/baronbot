@@ -1,7 +1,7 @@
-use sim::data::CORP_NAMES;
+use sim::data::{CORP_NAMES, PHASE_TRAIN_LIMIT, TRAIN_PRICE};
 use sim::{BY_CORP, Ent, Kind, MAX_PLAYERS, Move, State};
 
-use crate::eval::Weights;
+use crate::eval::{Weights, cheapest_depot_train};
 use crate::rng::{Rng, mix};
 use crate::search::{self, Bot};
 
@@ -122,16 +122,39 @@ pub fn choose(s: &State, legal: &[Move], player: &Player, rng: &mut Rng) -> Move
 /// any other company at any price, because the seller's agreement (rules 4.7.3, "the agreed
 /// upon price") happens outside it. No player here buys from a company another player runs:
 /// without the seller to refuse, companies passed their trains around for 1 F, ran them for
-/// every company each round, and never bought from the depot. If that leaves nothing, all
-/// the legal moves stay.
+/// every company each round, and never bought from the depot. From its own companies it
+/// buys only when `worth_trading` says so. If that leaves nothing, all the legal moves stay.
 pub fn playable(s: &State, legal: &[Move], out: &mut Vec<Move>) {
     let start = out.len();
-    out.extend(legal.iter().copied().filter(|&m| {
-        m.kind() != Kind::TrainFrom || s.owner(m.a() as usize) == s.owner(s.operator())
-    }));
+    out.extend(
+        legal
+            .iter()
+            .copied()
+            .filter(|&m| m.kind() != Kind::TrainFrom || worth_trading(s, m.a() as usize)),
+    );
     if out.len() == start {
         out.extend_from_slice(legal);
     }
+}
+
+/// Whether the operating company would buy a train from company `seller`, which the same
+/// player runs. Moving a train between one's own companies leaves the seller a turn without
+/// it, and a company can buy trains only after it runs, so a company left bare misses its
+/// next run. The bots took each other's trains back and forth until neither ever ran,
+/// because each position assumed the bare company would buy from the depot next. Players
+/// trade between their own companies in two cases: in desperation, when the buyer has no
+/// train and its treasury cannot pay for one from the depot, and to open a slot, when the
+/// seller is at its train limit and wants a newer train.
+fn worth_trading(s: &State, seller: usize) -> bool {
+    let buyer = s.operator();
+    if s.owner(seller) != s.owner(buyer) {
+        return false;
+    }
+    let k = &s.corps[buyer];
+    let cheapest = TRAIN_PRICE[cheapest_depot_train(s) as usize] as i32;
+    let desperate = k.ntrains == 0 && k.cash < cheapest;
+    let full = s.corps[seller].ntrains >= PHASE_TRAIN_LIMIT[s.phase as usize];
+    desperate || full
 }
 
 /// A legal move picked uniformly; a move with an amount gets an amount picked uniformly from

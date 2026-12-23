@@ -353,7 +353,7 @@ impl<'a> Map<'a> {
 }
 
 /// The cheapest train a company could buy from the depot now.
-fn cheapest_depot_train(s: &State) -> u8 {
+pub fn cheapest_depot_train(s: &State) -> u8 {
     (0..NTRAINS).find(|&k| s.depot[k] > 0).unwrap_or(D) as u8
 }
 
@@ -365,6 +365,9 @@ struct Outlook {
     rust: [f64; NCORPS],
     /// what a company's president will probably have to pay toward its next train
     debt: [f64; NCORPS],
+    /// for a company that must buy a train before it runs again, what its president pays
+    /// toward the cheapest one (rules 7.3.7.3)
+    shortfall: [f64; NCORPS],
     /// a private's income until it closes, less the face value that `worth` counts, which
     /// disappears when it closes
     private: [f64; NCOMPANIES],
@@ -378,6 +381,7 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
     let mut per_share = [0.0; NCORPS];
     let mut rust = [0.0; NCORPS];
     let mut debt = [0.0; NCORPS];
+    let mut shortfall = [0.0; NCORPS];
     for c in 0..NCORPS {
         let k = &s.corps[c];
         if !k.ipoed {
@@ -389,8 +393,15 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
         let (rev, rounds) = if !trains.is_empty() {
             (map.revenue(c, trains), left)
         } else if earning {
-            // it must buy a train before it earns
-            (map.revenue(c, &[cheapest_depot_train(s)]), left - 1.0)
+            // It must buy a train before it earns, and its president pays what the treasury
+            // lacks. Counting the train as free let a president sell one company's train to
+            // another of theirs for 1 F and count it for both, so the bots passed trains around
+            // instead of buying them. Train life counts this debt itself, with later ones.
+            let cheapest = cheapest_depot_train(s);
+            if w.parts[TRAIN_LIFE] == 0.0 {
+                shortfall[c] = (TRAIN_PRICE[cheapest as usize] as f64 - k.cash as f64).max(0.0);
+            }
+            (map.revenue(c, &[cheapest]), left - 1.0)
         } else {
             (NEW_COMPANY_REVENUE[s.phase as usize], left - 1.0)
         };
@@ -442,6 +453,7 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
         per_share,
         rust,
         debt,
+        shortfall,
         private,
     }
 }
@@ -592,6 +604,11 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
             let x = &s.companies[co];
             if x.owner as usize == p && !x.closed {
                 income += o.private[co] + certificate_to_come(s, &o, co);
+            }
+        }
+        for (c, owed) in o.shortfall.iter().enumerate() {
+            if s.owner(c) == Some(p) {
+                income -= owed;
             }
         }
         row[INCOME] = income;

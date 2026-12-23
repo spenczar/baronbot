@@ -231,6 +231,13 @@ repeatable.
   them for every company each round, and never bought from the depot. The simulator still
   offers the move, since the rules allow it with the seller's agreement; the players leave
   it out.
+- Trades between companies that one player runs are allowed, but a company can buy trains
+  only after it runs, so a seller left without a train misses its next run. Each position
+  assumed the bare company would buy from the depot next, so the bots took each other's
+  trains back and forth until neither ever ran: 70 such trades a game, against 5 in human
+  games. People trade between their own companies in desperation, when the buyer has no
+  train and its treasury cannot pay for one, or to open a slot, when the seller is at its
+  train limit and wants a newer train. The players trade only then.
 - Once the cheapest private has sold, nothing in the rules ends a round of passes in the
   auction: the privates pay out and the auction goes on (rules 5.1, and the engine's
   `WaterfallAuction#all_passed!`). A bot that values nothing it could buy passes forever.
