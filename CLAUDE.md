@@ -4,8 +4,8 @@ A lab for the board game 1894: replay finished games, play from any position, co
 and train bots. The aim is a strong sparring partner. `README.md` covers the tools and the
 road map.
 
-**Current step:** a fair test: the present bot ported to Rust, and a harness that measures
-one bot against another. Read `docs/02-fair-test.md` before writing any code. Work on that
+**Current step:** a fair test: a harness that measures one bot against another, and a first
+Rust bot for it to measure. Read `docs/02-fair-test.md` before writing any code. Work on that
 step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tests passing.
 
 ## Commands
@@ -23,9 +23,8 @@ step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tes
   working on the website and do not apply here.
 - `lib/`, `bin/`: the Ruby tools. `lib/oracle.rb` defines the text both sides must produce.
 - `sim/`: the Rust simulator, a crate in the workspace at the root.
-- `bot/`: the Rust port of `lib/bot.rb` and the fair test (once they exist).
-- `traces/`: reference games. Rebuild them only when `lib/oracle.rb` changes. Rebuild the bot
-  traces also when `lib/bot.rb`, `lib/router.rb`, `lib/rng.rb` or a weights file changes.
+- `bot/`: the Rust bot and the fair test (once they exist).
+- `traces/`: reference games. Rebuild them only when `lib/oracle.rb` changes.
 - `games/278947.json`: a real three-player game, a useful source of realistic positions.
 
 ## How to work
@@ -38,12 +37,13 @@ step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tes
 - When a rule surprises you, add a small test named after it, with a comment giving the
   engine file it comes from.
 - If the engine looks wrong, write it up in `docs/engine-quirks.md` and match it anyway.
-- `lib/bot.rb` decides what the bot does, as the engine decides the rules. Change it only in
-  the ways `docs/02-fair-test.md` allows.
+- `lib/bot.rb` is a retired prototype. Nothing needs to match it or stay compatible with it.
+- A bot change counts as better only after it wins a fair test.
 - Generate static data from the Ruby source. Do not type tiles, map or prices by hand.
 - Correctness before speed. Optimize only when every trace passes, and back it with a
   benchmark.
-- Commit at the end of each stage in the spec, with the match rate in the message.
+- Commit at the end of each stage in the spec, with the match rate or fair-test result in
+  the message.
 
 ## Style
 
