@@ -3,6 +3,9 @@
 
 use std::fmt;
 
+pub mod data;
+pub mod map;
+
 /// What the engine decides at random when a game starts, plus the players.
 pub struct Setup {
     pub players: Vec<String>,

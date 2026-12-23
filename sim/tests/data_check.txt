@@ -1,0 +1,525 @@
+tile X1 0 exits=0,1,3 ct=0.1,3
+tile X1 1 exits=1,2,4 ct=1.2,4
+tile X1 2 exits=2,3,5 ct=2.3,5
+tile X1 3 exits=0,3,4 ct=3.4,0
+tile X1 4 exits=1,4,5 ct=4.5,1
+tile X1 5 exits=0,2,5 ct=0.5,2
+tile X2 0 exits=0,2 ct=0.2
+tile X2 1 exits=1,3 ct=1.3
+tile X2 2 exits=2,4 ct=2.4
+tile X2 3 exits=3,5 ct=3.5
+tile X2 4 exits=0,4 ct=0.4
+tile X2 5 exits=1,5 ct=1.5
+tile X3 0 exits=0,1 ct=0.1
+tile X3 1 exits=1,2 ct=1.2
+tile X3 2 exits=2,3 ct=2.3
+tile X3 3 exits=3,4 ct=3.4
+tile X3 4 exits=4,5 ct=4.5
+tile X3 5 exits=0,5 ct=0.5
+tile 1 0 exits=0,1,3,4 ct=1.3,0.4
+tile 1 1 exits=1,2,4,5 ct=2.4,1.5
+tile 1 2 exits=0,2,3,5 ct=3.5,0.2
+tile 1 3 exits=0,1,3,4 ct=0.4,1.3
+tile 1 4 exits=1,2,4,5 ct=1.5,2.4
+tile 1 5 exits=0,2,3,5 ct=0.2,3.5
+tile 7 0 exits=0,1 ct=
+tile 7 1 exits=1,2 ct=
+tile 7 2 exits=2,3 ct=
+tile 7 3 exits=3,4 ct=
+tile 7 4 exits=4,5 ct=
+tile 7 5 exits=0,5 ct=
+tile 8 0 exits=0,2 ct=
+tile 8 1 exits=1,3 ct=
+tile 8 2 exits=2,4 ct=
+tile 8 3 exits=3,5 ct=
+tile 8 4 exits=0,4 ct=
+tile 8 5 exits=1,5 ct=
+tile 9 0 exits=0,3 ct=
+tile 9 1 exits=1,4 ct=
+tile 9 2 exits=2,5 ct=
+tile 9 3 exits=0,3 ct=
+tile 9 4 exits=1,4 ct=
+tile 9 5 exits=2,5 ct=
+tile 56 0 exits=0,1,2,3 ct=0.2,1.3
+tile 56 1 exits=1,2,3,4 ct=1.3,2.4
+tile 56 2 exits=2,3,4,5 ct=2.4,3.5
+tile 56 3 exits=0,3,4,5 ct=3.5,0.4
+tile 56 4 exits=0,1,4,5 ct=0.4,1.5
+tile 56 5 exits=0,1,2,5 ct=1.5,0.2
+tile 57 0 exits=0,3 ct=0.3
+tile 57 1 exits=1,4 ct=1.4
+tile 57 2 exits=2,5 ct=2.5
+tile 57 3 exits=0,3 ct=0.3
+tile 57 4 exits=1,4 ct=1.4
+tile 57 5 exits=2,5 ct=2.5
+tile 630 0 exits=0,2,3,4 ct=2.3,0.4
+tile 630 1 exits=1,3,4,5 ct=3.4,1.5
+tile 630 2 exits=0,2,4,5 ct=4.5,0.2
+tile 630 3 exits=0,1,3,5 ct=0.5,1.3
+tile 630 4 exits=0,1,2,4 ct=0.1,2.4
+tile 630 5 exits=1,2,3,5 ct=1.2,3.5
+tile 631 0 exits=0,2,3,4 ct=3.4,0.2
+tile 631 1 exits=1,3,4,5 ct=4.5,1.3
+tile 631 2 exits=0,2,4,5 ct=0.5,2.4
+tile 631 3 exits=0,1,3,5 ct=0.1,3.5
+tile 631 4 exits=0,1,2,4 ct=1.2,0.4
+tile 631 5 exits=1,2,3,5 ct=2.3,1.5
+tile 632 0 exits=0,1,2,3 ct=0.1,2.3
+tile 632 1 exits=1,2,3,4 ct=1.2,3.4
+tile 632 2 exits=2,3,4,5 ct=2.3,4.5
+tile 632 3 exits=0,3,4,5 ct=3.4,0.5
+tile 632 4 exits=0,1,4,5 ct=4.5,0.1
+tile 632 5 exits=0,1,2,5 ct=0.5,1.2
+tile 633 0 exits=0,1,3,4 ct=0.1,3.4
+tile 633 1 exits=1,2,4,5 ct=1.2,4.5
+tile 633 2 exits=0,2,3,5 ct=2.3,0.5
+tile 633 3 exits=0,1,3,4 ct=3.4,0.1
+tile 633 4 exits=1,2,4,5 ct=4.5,1.2
+tile 633 5 exits=0,2,3,5 ct=0.5,2.3
+tile X4 0 exits=0,1,2,3 ct=0.1,2.3
+tile X4 1 exits=1,2,3,4 ct=1.2,3.4
+tile X4 2 exits=2,3,4,5 ct=2.3,4.5
+tile X4 3 exits=0,3,4,5 ct=3.4,0.5
+tile X4 4 exits=0,1,4,5 ct=4.5,0.1
+tile X4 5 exits=0,1,2,5 ct=0.5,1.2
+tile X5 0 exits=0,1,3,4 ct=0.1,3.4
+tile X5 1 exits=1,2,4,5 ct=1.2,4.5
+tile X5 2 exits=0,2,3,5 ct=2.3,0.5
+tile X5 3 exits=0,1,3,4 ct=3.4,0.1
+tile X5 4 exits=1,2,4,5 ct=4.5,1.2
+tile X5 5 exits=0,2,3,5 ct=0.5,2.3
+tile X6 0 exits=0,2,4 ct=0.2.4
+tile X6 1 exits=1,3,5 ct=1.3.5
+tile X6 2 exits=0,2,4 ct=0.2.4
+tile X6 3 exits=1,3,5 ct=1.3.5
+tile X6 4 exits=0,2,4 ct=0.2.4
+tile X6 5 exits=1,3,5 ct=1.3.5
+tile X7 0 exits=0,1,4 ct=0.1.4
+tile X7 1 exits=1,2,5 ct=1.2.5
+tile X7 2 exits=0,2,3 ct=0.2.3
+tile X7 3 exits=1,3,4 ct=1.3.4
+tile X7 4 exits=2,4,5 ct=2.4.5
+tile X7 5 exits=0,3,5 ct=0.3.5
+tile X8 0 exits=0,1,3,4 ct=0.1.3.4
+tile X8 1 exits=1,2,4,5 ct=1.2.4.5
+tile X8 2 exits=0,2,3,5 ct=0.2.3.5
+tile X8 3 exits=0,1,3,4 ct=0.1.3.4
+tile X8 4 exits=1,2,4,5 ct=1.2.4.5
+tile X8 5 exits=0,2,3,5 ct=0.2.3.5
+tile 14 0 exits=0,1,3,4 ct=0.1.3.4
+tile 14 1 exits=1,2,4,5 ct=1.2.4.5
+tile 14 2 exits=0,2,3,5 ct=0.2.3.5
+tile 14 3 exits=0,1,3,4 ct=0.1.3.4
+tile 14 4 exits=1,2,4,5 ct=1.2.4.5
+tile 14 5 exits=0,2,3,5 ct=0.2.3.5
+tile 15 0 exits=0,1,2,3 ct=0.1.2.3
+tile 15 1 exits=1,2,3,4 ct=1.2.3.4
+tile 15 2 exits=2,3,4,5 ct=2.3.4.5
+tile 15 3 exits=0,3,4,5 ct=0.3.4.5
+tile 15 4 exits=0,1,4,5 ct=0.1.4.5
+tile 15 5 exits=0,1,2,5 ct=0.1.2.5
+tile 16 0 exits=0,1,2,3 ct=
+tile 16 1 exits=1,2,3,4 ct=
+tile 16 2 exits=2,3,4,5 ct=
+tile 16 3 exits=0,3,4,5 ct=
+tile 16 4 exits=0,1,4,5 ct=
+tile 16 5 exits=0,1,2,5 ct=
+tile 17 0 exits=0,1,3,4 ct=
+tile 17 1 exits=1,2,4,5 ct=
+tile 17 2 exits=0,2,3,5 ct=
+tile 17 3 exits=0,1,3,4 ct=
+tile 17 4 exits=1,2,4,5 ct=
+tile 17 5 exits=0,2,3,5 ct=
+tile 18 0 exits=0,1,2,3 ct=
+tile 18 1 exits=1,2,3,4 ct=
+tile 18 2 exits=2,3,4,5 ct=
+tile 18 3 exits=0,3,4,5 ct=
+tile 18 4 exits=0,1,4,5 ct=
+tile 18 5 exits=0,1,2,5 ct=
+tile 19 0 exits=0,2,3,4 ct=
+tile 19 1 exits=1,3,4,5 ct=
+tile 19 2 exits=0,2,4,5 ct=
+tile 19 3 exits=0,1,3,5 ct=
+tile 19 4 exits=0,1,2,4 ct=
+tile 19 5 exits=1,2,3,5 ct=
+tile 20 0 exits=0,1,3,4 ct=
+tile 20 1 exits=1,2,4,5 ct=
+tile 20 2 exits=0,2,3,5 ct=
+tile 20 3 exits=0,1,3,4 ct=
+tile 20 4 exits=1,2,4,5 ct=
+tile 20 5 exits=0,2,3,5 ct=
+tile 23 0 exits=0,3,4 ct=
+tile 23 1 exits=1,4,5 ct=
+tile 23 2 exits=0,2,5 ct=
+tile 23 3 exits=0,1,3 ct=
+tile 23 4 exits=1,2,4 ct=
+tile 23 5 exits=2,3,5 ct=
+tile 24 0 exits=0,2,3 ct=
+tile 24 1 exits=1,3,4 ct=
+tile 24 2 exits=2,4,5 ct=
+tile 24 3 exits=0,3,5 ct=
+tile 24 4 exits=0,1,4 ct=
+tile 24 5 exits=1,2,5 ct=
+tile 25 0 exits=0,2,4 ct=
+tile 25 1 exits=1,3,5 ct=
+tile 25 2 exits=0,2,4 ct=
+tile 25 3 exits=1,3,5 ct=
+tile 25 4 exits=0,2,4 ct=
+tile 25 5 exits=1,3,5 ct=
+tile 26 0 exits=0,3,5 ct=
+tile 26 1 exits=0,1,4 ct=
+tile 26 2 exits=1,2,5 ct=
+tile 26 3 exits=0,2,3 ct=
+tile 26 4 exits=1,3,4 ct=
+tile 26 5 exits=2,4,5 ct=
+tile 27 0 exits=0,1,3 ct=
+tile 27 1 exits=1,2,4 ct=
+tile 27 2 exits=2,3,5 ct=
+tile 27 3 exits=0,3,4 ct=
+tile 27 4 exits=1,4,5 ct=
+tile 27 5 exits=0,2,5 ct=
+tile 28 0 exits=0,4,5 ct=
+tile 28 1 exits=0,1,5 ct=
+tile 28 2 exits=0,1,2 ct=
+tile 28 3 exits=1,2,3 ct=
+tile 28 4 exits=2,3,4 ct=
+tile 28 5 exits=3,4,5 ct=
+tile 29 0 exits=0,1,2 ct=
+tile 29 1 exits=1,2,3 ct=
+tile 29 2 exits=2,3,4 ct=
+tile 29 3 exits=3,4,5 ct=
+tile 29 4 exits=0,4,5 ct=
+tile 29 5 exits=0,1,5 ct=
+tile 30 0 exits=0,1,4 ct=
+tile 30 1 exits=1,2,5 ct=
+tile 30 2 exits=0,2,3 ct=
+tile 30 3 exits=1,3,4 ct=
+tile 30 4 exits=2,4,5 ct=
+tile 30 5 exits=0,3,5 ct=
+tile 31 0 exits=0,2,5 ct=
+tile 31 1 exits=0,1,3 ct=
+tile 31 2 exits=1,2,4 ct=
+tile 31 3 exits=2,3,5 ct=
+tile 31 4 exits=0,3,4 ct=
+tile 31 5 exits=1,4,5 ct=
+tile 619 0 exits=0,2,3,4 ct=0.2.3.4
+tile 619 1 exits=1,3,4,5 ct=1.3.4.5
+tile 619 2 exits=0,2,4,5 ct=0.2.4.5
+tile 619 3 exits=0,1,3,5 ct=0.1.3.5
+tile 619 4 exits=0,1,2,4 ct=0.1.2.4
+tile 619 5 exits=1,2,3,5 ct=1.2.3.5
+tile 624 0 exits=0,1,2 ct=
+tile 624 1 exits=1,2,3 ct=
+tile 624 2 exits=2,3,4 ct=
+tile 624 3 exits=3,4,5 ct=
+tile 624 4 exits=0,4,5 ct=
+tile 624 5 exits=0,1,5 ct=
+tile X10 0 exits=0,1,3,4 ct=0.1,3.4
+tile X10 1 exits=1,2,4,5 ct=1.2,4.5
+tile X10 2 exits=0,2,3,5 ct=2.3,0.5
+tile X10 3 exits=0,1,3,4 ct=3.4,0.1
+tile X10 4 exits=1,2,4,5 ct=4.5,1.2
+tile X10 5 exits=0,2,3,5 ct=0.5,2.3
+tile X11 0 exits=0,1,2,3 ct=0.1,2.3
+tile X11 1 exits=1,2,3,4 ct=1.2,3.4
+tile X11 2 exits=2,3,4,5 ct=2.3,4.5
+tile X11 3 exits=0,3,4,5 ct=3.4,0.5
+tile X11 4 exits=0,1,4,5 ct=4.5,0.1
+tile X11 5 exits=0,1,2,5 ct=0.5,1.2
+tile X12 0 exits=0,1,3,4 ct=0.1,3.4
+tile X12 1 exits=1,2,4,5 ct=1.2,4.5
+tile X12 2 exits=0,2,3,5 ct=2.3,0.5
+tile X12 3 exits=0,1,3,4 ct=3.4,0.1
+tile X12 4 exits=1,2,4,5 ct=4.5,1.2
+tile X12 5 exits=0,2,3,5 ct=0.5,2.3
+tile X13 0 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X13 1 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X13 2 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X13 3 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X13 4 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X13 5 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X14 0 exits=0,1,3,4 ct=0.1.3.4
+tile X14 1 exits=1,2,4,5 ct=1.2.4.5
+tile X14 2 exits=0,2,3,5 ct=0.2.3.5
+tile X14 3 exits=0,1,3,4 ct=0.1.3.4
+tile X14 4 exits=1,2,4,5 ct=1.2.4.5
+tile X14 5 exits=0,2,3,5 ct=0.2.3.5
+tile X15 0 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X15 1 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X15 2 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X15 3 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X15 4 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X15 5 exits=0,1,2,3,4,5 ct=0.1.2.3.4.5
+tile X16 0 exits=0,1,3,4 ct=0.3,1.4
+tile X16 1 exits=1,2,4,5 ct=1.4,2.5
+tile X16 2 exits=0,2,3,5 ct=2.5,0.3
+tile X16 3 exits=0,1,3,4 ct=0.3,1.4
+tile X16 4 exits=1,2,4,5 ct=1.4,2.5
+tile X16 5 exits=0,2,3,5 ct=2.5,0.3
+tile X17 0 exits=0,1,3,4 ct=1.3,0.4
+tile X17 1 exits=1,2,4,5 ct=2.4,1.5
+tile X17 2 exits=0,2,3,5 ct=3.5,0.2
+tile X17 3 exits=0,1,3,4 ct=0.4,1.3
+tile X17 4 exits=1,2,4,5 ct=1.5,2.4
+tile X17 5 exits=0,2,3,5 ct=0.2,3.5
+tile X18 0 exits=0,1,3,4 ct=0.1,3.4
+tile X18 1 exits=1,2,4,5 ct=1.2,4.5
+tile X18 2 exits=0,2,3,5 ct=2.3,0.5
+tile X18 3 exits=0,1,3,4 ct=3.4,0.1
+tile X18 4 exits=1,2,4,5 ct=4.5,1.2
+tile X18 5 exits=0,2,3,5 ct=0.5,2.3
+tile X19 0 exits=0,1,2,3 ct=1.3,0.2
+tile X19 1 exits=1,2,3,4 ct=2.4,1.3
+tile X19 2 exits=2,3,4,5 ct=3.5,2.4
+tile X19 3 exits=0,3,4,5 ct=0.4,3.5
+tile X19 4 exits=0,1,4,5 ct=1.5,0.4
+tile X19 5 exits=0,1,2,5 ct=0.2,1.5
+tile X20 0 exits=0,1,2,3 ct=0.3,1.2
+tile X20 1 exits=1,2,3,4 ct=1.4,2.3
+tile X20 2 exits=2,3,4,5 ct=2.5,3.4
+tile X20 3 exits=0,3,4,5 ct=0.3,4.5
+tile X20 4 exits=0,1,4,5 ct=1.4,0.5
+tile X20 5 exits=0,1,2,5 ct=2.5,0.1
+tile X21 0 exits=0,1,2,3 ct=0.1,2.3
+tile X21 1 exits=1,2,3,4 ct=1.2,3.4
+tile X21 2 exits=2,3,4,5 ct=2.3,4.5
+tile X21 3 exits=0,3,4,5 ct=3.4,0.5
+tile X21 4 exits=0,1,4,5 ct=4.5,0.1
+tile X21 5 exits=0,1,2,5 ct=0.5,1.2
+tile X22 0 exits=0,2,3,4 ct=0.3,2.4
+tile X22 1 exits=1,3,4,5 ct=1.4,3.5
+tile X22 2 exits=0,2,4,5 ct=2.5,0.4
+tile X22 3 exits=0,1,3,5 ct=0.3,1.5
+tile X22 4 exits=0,1,2,4 ct=1.4,0.2
+tile X22 5 exits=1,2,3,5 ct=2.5,1.3
+tile X23 0 exits=0,2,3,4 ct=0.2,3.4
+tile X23 1 exits=1,3,4,5 ct=1.3,4.5
+tile X23 2 exits=0,2,4,5 ct=2.4,0.5
+tile X23 3 exits=0,1,3,5 ct=3.5,0.1
+tile X23 4 exits=0,1,2,4 ct=0.4,1.2
+tile X23 5 exits=1,2,3,5 ct=1.5,2.3
+tile X24 0 exits=0,2,3,4 ct=0.4,2.3
+tile X24 1 exits=1,3,4,5 ct=1.5,3.4
+tile X24 2 exits=0,2,4,5 ct=0.2,4.5
+tile X24 3 exits=0,1,3,5 ct=1.3,0.5
+tile X24 4 exits=0,1,2,4 ct=2.4,0.1
+tile X24 5 exits=1,2,3,5 ct=3.5,1.2
+tile X9 0 exits=0,1,2,3 ct=0.1,2.3
+tile X9 1 exits=1,2,3,4 ct=1.2,3.4
+tile X9 2 exits=2,3,4,5 ct=2.3,4.5
+tile X9 3 exits=0,3,4,5 ct=3.4,0.5
+tile X9 4 exits=0,1,4,5 ct=4.5,0.1
+tile X9 5 exits=0,1,2,5 ct=0.5,1.2
+tile 39 0 exits=0,1,2 ct=
+tile 39 1 exits=1,2,3 ct=
+tile 39 2 exits=2,3,4 ct=
+tile 39 3 exits=3,4,5 ct=
+tile 39 4 exits=0,4,5 ct=
+tile 39 5 exits=0,1,5 ct=
+tile 40 0 exits=0,2,4 ct=
+tile 40 1 exits=1,3,5 ct=
+tile 40 2 exits=0,2,4 ct=
+tile 40 3 exits=1,3,5 ct=
+tile 40 4 exits=0,2,4 ct=
+tile 40 5 exits=1,3,5 ct=
+tile 41 0 exits=0,1,3 ct=
+tile 41 1 exits=1,2,4 ct=
+tile 41 2 exits=2,3,5 ct=
+tile 41 3 exits=0,3,4 ct=
+tile 41 4 exits=1,4,5 ct=
+tile 41 5 exits=0,2,5 ct=
+tile 42 0 exits=0,3,5 ct=
+tile 42 1 exits=0,1,4 ct=
+tile 42 2 exits=1,2,5 ct=
+tile 42 3 exits=0,2,3 ct=
+tile 42 4 exits=1,3,4 ct=
+tile 42 5 exits=2,4,5 ct=
+tile 43 0 exits=0,1,2,3 ct=
+tile 43 1 exits=1,2,3,4 ct=
+tile 43 2 exits=2,3,4,5 ct=
+tile 43 3 exits=0,3,4,5 ct=
+tile 43 4 exits=0,1,4,5 ct=
+tile 43 5 exits=0,1,2,5 ct=
+tile 44 0 exits=0,1,3,4 ct=
+tile 44 1 exits=1,2,4,5 ct=
+tile 44 2 exits=0,2,3,5 ct=
+tile 44 3 exits=0,1,3,4 ct=
+tile 44 4 exits=1,2,4,5 ct=
+tile 44 5 exits=0,2,3,5 ct=
+tile 45 0 exits=0,2,3,4 ct=
+tile 45 1 exits=1,3,4,5 ct=
+tile 45 2 exits=0,2,4,5 ct=
+tile 45 3 exits=0,1,3,5 ct=
+tile 45 4 exits=0,1,2,4 ct=
+tile 45 5 exits=1,2,3,5 ct=
+tile 46 0 exits=0,2,3,4 ct=
+tile 46 1 exits=1,3,4,5 ct=
+tile 46 2 exits=0,2,4,5 ct=
+tile 46 3 exits=0,1,3,5 ct=
+tile 46 4 exits=0,1,2,4 ct=
+tile 46 5 exits=1,2,3,5 ct=
+tile 47 0 exits=0,1,3,4 ct=
+tile 47 1 exits=1,2,4,5 ct=
+tile 47 2 exits=0,2,3,5 ct=
+tile 47 3 exits=0,1,3,4 ct=
+tile 47 4 exits=1,2,4,5 ct=
+tile 47 5 exits=0,2,3,5 ct=
+tile 70 0 exits=0,1,2,3 ct=
+tile 70 1 exits=1,2,3,4 ct=
+tile 70 2 exits=2,3,4,5 ct=
+tile 70 3 exits=0,3,4,5 ct=
+tile 70 4 exits=0,1,4,5 ct=
+tile 70 5 exits=0,1,2,5 ct=
+tile A2 0 exits=0,4,5 ct=
+tile A4 0 exits=0,1 ct=
+tile A8 0 exits=0,4,5 ct=0.4
+tile A10 0 exits=0,1,5 ct=0.1.5
+tile A12 0 exits= ct=
+tile B1 0 exits= ct=
+tile B3 0 exits= ct=
+tile B5 0 exits=0,1,5 ct=
+tile B7 0 exits= ct=
+tile B9 0 exits= ct=
+tile B11 0 exits= ct=
+tile B13 0 exits= ct=
+tile B15 0 exits=0,1 ct=0.1
+tile C2 0 exits= ct=
+tile C4 0 exits= ct=
+tile C6 0 exits=5 ct=5
+tile C8 0 exits= ct=
+tile C10 0 exits= ct=
+tile C12 0 exits= ct=
+tile C14 0 exits= ct=
+tile C16 0 exits=0,1,4,5 ct=
+tile C18 0 exits=0,1 ct=
+tile D1 0 exits=4,5 ct=4.5
+tile D3 0 exits= ct=
+tile D5 0 exits= ct=
+tile D7 0 exits=2 ct=2
+tile D9 0 exits= ct=
+tile D11 0 exits= ct=
+tile D13 0 exits= ct=
+tile D15 0 exits= ct=
+tile D17 0 exits= ct=
+tile E2 0 exits= ct=
+tile E4 0 exits= ct=
+tile E6 0 exits= ct=
+tile E8 0 exits= ct=
+tile E10 0 exits= ct=
+tile E12 0 exits= ct=
+tile E14 0 exits= ct=
+tile E16 0 exits= ct=
+tile E18 0 exits= ct=
+tile F1 0 exits=3,4,5 ct=3.5
+tile F3 0 exits= ct=
+tile F5 0 exits= ct=
+tile F7 0 exits= ct=
+tile F9 0 exits= ct=
+tile F11 0 exits= ct=
+tile F13 0 exits= ct=
+tile F15 0 exits= ct=
+tile F17 0 exits= ct=
+tile G2 0 exits=2,3 ct=2.3
+tile G4 0 exits=2,4,5 ct=2.4.5
+tile G6 0 exits= ct=
+tile G8 0 exits= ct=
+tile G10 0 exits= ct=
+tile G12 0 exits= ct=
+tile G14 0 exits= ct=
+tile G16 0 exits= ct=
+tile G18 0 exits=0,1,2 ct=0.2
+tile H1 0 exits=4,5 ct=4.5
+tile H3 0 exits=1,3,4 ct=1.3.4
+tile H5 0 exits= ct=
+tile H7 0 exits= ct=
+tile H9 0 exits= ct=
+tile H11 0 exits= ct=
+tile H13 0 exits= ct=
+tile H15 0 exits= ct=
+tile H17 0 exits= ct=
+tile I2 0 exits=2,4 ct=
+tile I4 0 exits= ct=
+tile I6 0 exits= ct=
+tile I8 0 exits= ct=
+tile I10 0 exits=2,3,4 ct=2.3.4
+tile I12 0 exits= ct=
+tile I14 0 exits= ct=
+tile I16 0 exits=1,2,3,4 ct=1.4
+tile I18 0 exits=1,2 ct=
+hex A2 neighbors=0,4,5 tile=A2
+hex A4 neighbors=0,1 tile=A4
+hex A8 neighbors=0,4,5 tile=A8
+hex A10 neighbors=0,1,5 tile=A10
+hex A12 neighbors=0,5 tile=A12
+hex B1 neighbors=3,4,5 tile=B1
+hex B3 neighbors=0,1,2,3,4,5 tile=B3
+hex B5 neighbors=0,1,4,5 tile=B5
+hex B7 neighbors=0,3,4,5 tile=B7
+hex B9 neighbors=0,1,2,3,4,5 tile=B9
+hex B11 neighbors=0,1,2,4,5 tile=B11
+hex B13 neighbors=0,1,4,5 tile=B13
+hex B15 neighbors=0,1 tile=B15
+hex C2 neighbors=2,3,4,5 tile=C2
+hex C4 neighbors=0,1,2,3,4,5 tile=C4
+hex C6 neighbors=0,1,2,3,4,5 tile=C6
+hex C8 neighbors=0,1,2,3,4,5 tile=C8
+hex C10 neighbors=0,1,2,3,4,5 tile=C10
+hex C12 neighbors=0,1,2,3,4,5 tile=C12
+hex C14 neighbors=0,1,2,3,4,5 tile=C14
+hex C16 neighbors=0,1,4,5 tile=C16
+hex C18 neighbors=0,1 tile=C18
+hex D1 neighbors=3,4,5 tile=D1
+hex D3 neighbors=0,1,2,3,4,5 tile=D3
+hex D5 neighbors=0,1,2,3,4,5 tile=D5
+hex D7 neighbors=0,1,2,3,4,5 tile=D7
+hex D9 neighbors=0,1,2,3,4,5 tile=D9
+hex D11 neighbors=0,1,2,3,4,5 tile=D11
+hex D13 neighbors=0,1,2,3,4,5 tile=D13
+hex D15 neighbors=0,1,2,3,4,5 tile=D15
+hex D17 neighbors=0,1,2,3,5 tile=D17
+hex E2 neighbors=0,2,3,4,5 tile=E2
+hex E4 neighbors=0,1,2,3,4,5 tile=E4
+hex E6 neighbors=0,1,2,3,4,5 tile=E6
+hex E8 neighbors=0,1,2,3,4,5 tile=E8
+hex E10 neighbors=0,1,2,3,4,5 tile=E10
+hex E12 neighbors=0,1,2,3,4,5 tile=E12
+hex E14 neighbors=0,1,2,3,4,5 tile=E14
+hex E16 neighbors=0,1,2,3,4,5 tile=E16
+hex E18 neighbors=0,1,2 tile=E18
+hex F1 neighbors=3,4,5 tile=F1
+hex F3 neighbors=0,1,2,3,4,5 tile=F3
+hex F5 neighbors=0,1,2,3,4,5 tile=F5
+hex F7 neighbors=0,1,2,3,4,5 tile=F7
+hex F9 neighbors=0,1,2,3,4,5 tile=F9
+hex F11 neighbors=0,1,2,3,4,5 tile=F11
+hex F13 neighbors=0,1,2,3,4,5 tile=F13
+hex F15 neighbors=0,1,2,3,4,5 tile=F15
+hex F17 neighbors=0,1,2,3,5 tile=F17
+hex G2 neighbors=2,3,4 tile=G2
+hex G4 neighbors=0,2,3,4,5 tile=G4
+hex G6 neighbors=0,1,2,3,4,5 tile=G6
+hex G8 neighbors=0,1,2,3,4,5 tile=G8
+hex G10 neighbors=0,1,2,3,4,5 tile=G10
+hex G12 neighbors=0,1,2,3,4,5 tile=G12
+hex G14 neighbors=0,1,2,3,4,5 tile=G14
+hex G16 neighbors=0,1,2,3,4,5 tile=G16
+hex G18 neighbors=0,1,2 tile=G18
+hex H1 neighbors=4,5 tile=H1
+hex H3 neighbors=1,3,4,5 tile=H3
+hex H5 neighbors=0,1,2,3,4,5 tile=H5
+hex H7 neighbors=0,1,2,3,4,5 tile=H7
+hex H9 neighbors=0,1,2,3,4,5 tile=H9
+hex H11 neighbors=0,1,2,3,4,5 tile=H11
+hex H13 neighbors=0,1,2,3,4,5 tile=H13
+hex H15 neighbors=0,1,2,3,4,5 tile=H15
+hex H17 neighbors=0,1,2,3,5 tile=H17
+hex I2 neighbors=2,4 tile=I2
+hex I4 neighbors=1,3,4 tile=I4
+hex I6 neighbors=1,2,3,4 tile=I6
+hex I8 neighbors=1,2,3,4 tile=I8
+hex I10 neighbors=1,2,3,4 tile=I10
+hex I12 neighbors=1,2,3,4 tile=I12
+hex I14 neighbors=1,2,3,4 tile=I14
+hex I16 neighbors=1,2,3,4 tile=I16
+hex I18 neighbors=1,2 tile=I18
+tiles 124
