@@ -1,13 +1,14 @@
-//! Rules that surprised us, each pinned to a trace position where it shows.
+//! Rules that surprised us, each pinned to a trace position where it shows. Games from the
+//! large ignored runs live in sim/tests/games.
 
 mod common;
 
 use common::{legal_text, read, root, setup_of};
-use sim::{BELGE, Move, OUEST, State};
+use sim::{BELGE, CFOR, Move, OUEST, PLM, State};
 
 /// The position before move `n` of a trace game.
 fn position(file: &str, game: &str, n: usize) -> State {
-    let games = read(&root().join("traces").join(file));
+    let games = read(&root().join(file));
     let g = games.iter().find(|g| g.name == game).unwrap();
     let mut s = State::new(&setup_of(g));
     for row in &g.rows[..n] {
@@ -26,12 +27,48 @@ fn legal(s: &State) -> Vec<String> {
 /// operating round, so Belge still reaches H15 through G14 (engine/lib/engine/graph.rb).
 #[test]
 fn two_home_tokens_leave_the_graph_stale() {
-    let s = position("random.txt.gz", "random-52", 418);
+    let s = position("traces/random.txt.gz", "random-52", 418);
     let moves = legal(&s);
     assert_eq!(s.operator(), BELGE as usize);
     for m in ["lay 7 1 H15", "lay 8 0 H15", "lay 9 5 H15"] {
         assert!(moves.iter().any(|x| x == m), "{m} missing");
     }
+}
+
+/// LF chose H9 for its home in the stock round, and later put its home token on the brown
+/// tile there. Neither change clears the graph: G1894::Game#late_corporation_home_hex adds
+/// the reservation with Tile#add_reservation!, and #place_home_token_brown_tile places the
+/// token with City#place_token (engine/lib/engine/game/g_1894/game.rb). CFOR's tokenable
+/// cities were cached in the operating round before, so the city is still offered.
+#[test]
+fn a_late_home_leaves_tokenable_cities_stale() {
+    let s = position(
+        "sim/tests/games/random-1000894.txt.gz",
+        "random-1000894",
+        1198,
+    );
+    assert_eq!(s.operator(), CFOR as usize);
+    assert!(legal(&s).iter().any(|m| m == "token H9 0"));
+}
+
+/// On Paris, G1894::Step::Track#legal_tile_rotation? lets a brown tile through at the one
+/// rotation that keeps PLM's city in place, but Tracker#check_track_restrictions! then
+/// refuses the lay if a city loses an exit (engine/lib/engine/step/tracker.rb). Here both
+/// brown Paris tiles would drop the track on two edges, so neither may be laid, though the
+/// engine's own tile picker offers them.
+#[test]
+fn paris_refuses_brown_tiles_that_drop_track() {
+    let s = position(
+        "sim/tests/games/random-1008808.txt.gz",
+        "random-1008808",
+        550,
+    );
+    assert_eq!(s.operator(), PLM as usize);
+    assert!(
+        !legal(&s)
+            .iter()
+            .any(|m| m.starts_with("lay ") && m.ends_with(" G6"))
+    );
 }
 
 /// A bankrupt president keeps any shares that cannot be sold. Selling Ouest, the company
@@ -40,8 +77,8 @@ fn two_home_tokens_leave_the_graph_stale() {
 /// bank, not to the company (Bankrupt#process_bankrupt, engine/lib/engine/step/bankrupt.rb).
 #[test]
 fn bankrupt_president_keeps_unsellable_shares() {
-    let before = position("random.txt.gz", "random-3", 892);
-    let after = position("random.txt.gz", "random-3", 893);
+    let before = position("traces/random.txt.gz", "random-3", 892);
+    let after = position("traces/random.txt.gz", "random-3", 893);
     let d = 3;
     assert_eq!(before.operator(), OUEST as usize);
     assert!(after.players[d].bankrupt);
@@ -59,8 +96,8 @@ fn bankrupt_president_keeps_unsellable_shares() {
 /// still moves the share price left (Dividend#skip!, engine/lib/engine/step/dividend.rb).
 #[test]
 fn a_company_without_trains_still_withholds() {
-    let before = position("random.txt.gz", "random-1", 131);
-    let after = position("random.txt.gz", "random-1", 132);
+    let before = position("traces/random.txt.gz", "random-1", 131);
+    let after = position("traces/random.txt.gz", "random-1", 132);
     let (a, b) = (&before.corps[OUEST as usize], &after.corps[OUEST as usize]);
     assert_eq!(a.ntrains, 0);
     assert_eq!((b.row, b.col), (a.row, a.col - 1));

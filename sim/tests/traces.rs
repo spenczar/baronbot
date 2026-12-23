@@ -1,13 +1,14 @@
 //! Replays the reference traces. Every state and every list of legal moves must match the
 //! engine's. GAME=random-17 limits a run to one game; DIFFS=n explains the first n failures
-//! (default 1) with a diff against bin/oracle show.
+//! (default 1) with a diff against bin/oracle show. TRACES=traces/big-1000000.txt.gz,...
+//! replays other trace files too, such as the 10,000 random games.
 
 mod common;
 
 use common::{explain, quiet, replay_file, root};
 
 fn check(name: &str) {
-    let file = root().join("traces").join(name);
+    let file = root().join(name);
     let only = std::env::var("GAME").ok();
     quiet();
     let (games, r) = replay_file(&file, only.as_deref());
@@ -43,10 +44,19 @@ fn check(name: &str) {
 
 #[test]
 fn recorded() {
-    check("recorded.txt.gz");
+    check("traces/recorded.txt.gz");
 }
 
 #[test]
 fn random() {
-    check("random.txt.gz");
+    check("traces/random.txt.gz");
+}
+
+#[test]
+fn more() {
+    for name in std::env::var("TRACES").unwrap_or_default().split(',') {
+        if !name.is_empty() {
+            check(name);
+        }
+    }
 }

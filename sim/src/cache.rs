@@ -1,12 +1,14 @@
 //! Engine::Graph's caches.
 //!
 //! The engine walks a company's track once and keeps the answers until something clears
-//! them. Laying a tile or placing a token clears them, but G1894's two-home companies, and
-//! a company whose reserved home city has already turned brown, put their home tokens down
-//! without a clear (G1894::Game#place_home_token). Until the next clear the engine answers
-//! from the map as it stood when each answer was cached, so a company may see track
-//! through a city that has just filled up. We record those tokens and when each cache was
-//! filled, and answer from the old map where the engine would.
+//! them. Laying a tile or placing a token clears them, but some changes to the map do not:
+//! the home tokens of G1894's two-home companies, and of a company whose reserved home
+//! city has already turned brown (G1894::Game#place_home_token), and the reservation a
+//! late company's home choice adds (#late_corporation_home_hex). Until the next clear the
+//! engine answers from the map as it stood when each answer was cached, so a company may
+//! see track through a city that has just filled up, or a city it can no longer token. We
+//! record each such change and when each cache was filled, and answer from the old map
+//! where the engine would.
 //!
 //! The caches fill when the engine or the oracle asks a question, so operating.rs mirrors
 //! the questions each position asks (State::note_queries).
@@ -18,9 +20,9 @@ use crate::state::*;
 /// A cache that holds nothing. Otherwise a cache holds the number of uncleared tokens
 /// that were down when it was filled.
 pub const EMPTY: u8 = NONE;
-const MAX_GHOSTS: usize = 8;
+const MAX_GHOSTS: usize = 10;
 
-/// A token placed without a clear: its hex, as it was before.
+/// A change to the map without a clear: the hex, as it was before.
 #[derive(Clone, Copy, Debug)]
 pub struct Ghost {
     pub hex: u8,
@@ -217,7 +219,7 @@ impl State {
         self.cache = GraphCache::new();
     }
 
-    /// Hex `h` is about to take a token without a clear.
+    /// Hex `h` is about to change without a clear.
     pub(crate) fn ghost(&mut self, h: usize) {
         let n = self.cache.nghosts as usize;
         assert!(

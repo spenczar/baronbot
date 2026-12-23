@@ -166,11 +166,23 @@ class Oracle
 
       st.upgradeable_tiles(who, hex).each do |t|
         t.legal_rotations.each do |r|
+          next unless track_allowed?(who, st, hex, t, r)
+
           out["#{prefix}lay #{t.name} #{r} #{hex.id}"] = h('lay_tile', who, hex: hex.id, tile: t.id, rotation: r)
         end
       end
     end
     out
+  end
+
+  # Tracker#lay_tile also runs check_track_restrictions!, which legal_rotations does not. On
+  # Paris the two disagree (docs/engine-quirks.md), and the engine refuses the lay.
+  def track_allowed?(who, st, hex, tile, rotation)
+    tile.rotate!(rotation)
+    st.check_track_restrictions!(who, hex.tile, tile)
+    true
+  rescue Engine::GameError
+    false
   end
 
   def tokens(e)

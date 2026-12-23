@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use sha2::{Digest, Sha256};
-use sim::{Move, Setup, State};
+use sim::{Kind, Move, Setup, State};
 
 pub struct Game {
     pub name: String,
@@ -324,4 +324,41 @@ pub fn replay_file(file: &Path, only: Option<&str>) -> (Vec<Game>, Report) {
 
 pub fn quiet() {
     std::panic::set_hook(Box::new(|_| {}));
+}
+
+/// SplitMix64: small, and the same everywhere. For games of random moves.
+pub struct Rng(pub u64);
+
+impl Rng {
+    pub fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+    pub fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// A random legal move, with an amount if it takes one. The ends of a range are where the
+/// rules bite, so they come up often.
+pub fn random_move(rng: &mut Rng, legal: &[Move]) -> Move {
+    let m = legal[rng.below(legal.len())];
+    if !m.ranged() {
+        return m;
+    }
+    let (lo, hi) = (m.lo(), m.hi());
+    // a company almost always runs for the most it can
+    if m.kind() == Kind::Run && rng.below(10) < 8 {
+        return m.amount(hi);
+    }
+    let steps = (hi - lo) / m.step();
+    let k = match rng.below(4) {
+        0 => 0,
+        1 => steps,
+        _ => (rng.next() % (steps + 1) as u64) as u32,
+    };
+    m.amount(lo + k * m.step())
 }

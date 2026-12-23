@@ -115,12 +115,20 @@ impl Move {
     pub fn stem(self) -> u64 {
         self.0 & ARGS
     }
+    /// A ranged entry's amounts go up from the low end in steps of this. A bid must
+    /// raise the minimum by a multiple of 5 (MUST_BID_INCREMENT_MULTIPLE in
+    /// G1894::Game, checked in Step::Auctioner#add_bid), which the range text leaves out.
+    pub fn step(self) -> u32 {
+        if self.kind() == Kind::Bid { 5 } else { 1 }
+    }
     /// Whether a played move is an instance of this legal-list entry.
     pub fn covers(self, m: Move) -> bool {
         if !self.ranged() {
             return self == m;
         }
-        self.stem() == m.stem() && (self.lo()..=self.hi()).contains(&m.lo())
+        self.stem() == m.stem()
+            && (self.lo()..=self.hi()).contains(&m.lo())
+            && (m.lo() - self.lo()).is_multiple_of(self.step())
     }
 
     pub fn parse(text: &str) -> Option<Move> {

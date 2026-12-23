@@ -214,6 +214,21 @@ impl State {
         true
     }
 
+    /// Tracker#check_track_restrictions! under 1894's permissive track, which runs when the
+    /// tile is laid: each old city or town keeps all its exits on one new city or town.
+    /// G1894::Tracker skips it for the tiles that split a city. On Paris it refuses lays
+    /// that the rotation rule allows (docs/engine-quirks.md).
+    pub fn track_kept(&self, h: usize, t: usize, r: u8) -> bool {
+        if BROWN_CITY_TILES.contains(&(t as u8)) {
+            return true;
+        }
+        let hs = &self.hexes[h];
+        let new = map::city_town_edges(t, r);
+        map::city_town_edges(hs.tile as usize, hs.rot)
+            .iter()
+            .all(|&(_, old)| new.iter().any(|&(_, n)| n & old == old))
+    }
+
     /// G1894::Step::Track#legal_tile_rotation?, then G1894::Tracker's, then Tracker's.
     pub fn track_rotation_ok(&self, c: usize, h: usize, t: usize, r: u8, reach: u8) -> bool {
         let cur = self.tile_of(h);

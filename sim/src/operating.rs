@@ -687,7 +687,7 @@ impl State {
             let reach = edges & 0x3f;
             for t in self.potential_tiles(h) {
                 for r in 0..6 {
-                    if self.track_rotation_ok(c, h, t, r, reach) {
+                    if self.track_rotation_ok(c, h, t, r, reach) && self.track_kept(h, t, r) {
                         buf.push(Move::new(Kind::Lay, t as u8, r, h as u8));
                     }
                 }
@@ -1382,6 +1382,8 @@ impl State {
             return;
         }
         let rc = rc as usize;
+        // after the round has moved on, and with no graph clear
+        self.ghost(h);
         if !self.city_tokenable(h, 0, rc) {
             self.push_reservation(h, 1, rc);
         } else if !self.city_tokenable(h, 1, rc) {
