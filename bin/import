@@ -1,0 +1,27 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Turn a game into a file the other tools can use.
+#   bin/import log.txt --players A,B,C --out games/278947.json
+# The input is the text log copied from the game page. Give players in seating order
+# (the order of the first three moves in the auction). A game's JSON, copied from
+# "Copy Game Data" on the site's Tools tab, needs no import; use it as it is.
+require 'optparse'
+require_relative '../lib/log_import'
+require_relative '../lib/table'
+
+o = {}
+OptionParser.new do |p|
+  p.on('--players LIST') { |v| o[:players] = v.split(',') }
+  p.on('--out FILE') { |v| o[:out] = v }
+  p.on('--verbose', 'show where it has to back up and retry') { o[:verbose] = true }
+end.parse!
+abort 'usage: bin/import LOG --players A,B,C --out FILE' unless ARGV[0] && o[:players] && o[:out]
+
+imp = LogImport.new(File.read(ARGV[0]), players: o[:players])
+imp.import(verbose: o[:verbose])
+acts = imp.actions.each_with_index.map { |a, i| a.merge('id' => i + 1) }
+table = Table.new(imp.names, seed: imp.seed, actions: acts)
+table.save(o[:out])
+puts "#{acts.size} actions, #{table.scores}"
+puts "token sides the log does not settle, picked to fit the later runs: #{imp.made.map(&:last).join(', ')}" if imp.made.any?

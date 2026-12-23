@@ -1,0 +1,80 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Compare plans from one position. Each plan is played, then bots finish the game many
+# times, and the average results are printed side by side.
+#
+#   bin/whatif games/278947.json --at SR10/C --games 30 \
+#     --plan "as played: sell Est 2; sell LB 1; sell AG 2; sell Nord 1; sell CFOR 4; sell LF 3; buy Belge" \
+#     --plan "gray zone: sell Ouest 3; sell LF 3; sell Est 1; sell Nord 1; buy Belge"
+#
+# A plan is "name: command; command; ...", in the language of bin/play. If someone else
+# must act before the plan is finished, a bot acts for them and the plan carries on.
+# An empty plan ("bot:") lets the bots decide everything.
+require 'optparse'
+require_relative '../lib/commands'
+
+o = { games: 20, weights: File.expand_path('../weights/learned.json', __dir__), noise: 0.12, seed: 1, lays: 14, plans: [] }
+OptionParser.new do |p|
+  p.on('--at LABEL') { |v| o[:at] = v }
+  p.on('--plan TEXT') { |v| o[:plans] << v }
+  p.on('--games N', Integer) { |v| o[:games] = v }
+  p.on('--weights FILE') { |v| o[:weights] = v }
+  p.on('--noise X', Float, 'random variation in bot judgement, default 0.12') { |v| o[:noise] = v }
+  p.on('--lays N', Integer, 'tile placements each bot examines per turn') { |v| o[:lays] = v }
+  p.on('--seed N', Integer) { |v| o[:seed] = v }
+  p.on('--json FILE') { |v| o[:json] = v }
+end.parse!
+
+full = Table.load(ARGV[0] || abort('give a game file'))
+at = Table.index(full)
+base = full.branch(at[o[:at]] || abort("no point #{o[:at]}. Points: #{at.keys.join(' ')}"))
+weights = File.file?(o[:weights]) ? JSON.parse(File.read(o[:weights]))['weights'] : {}
+names = base.names.values
+o[:plans] << 'bot:' if o[:plans].empty?
+
+plans = o[:plans].map do |text|
+  name, cmds = text.split(':', 2)
+  [name.strip, cmds.to_s.split(';').map(&:strip).reject(&:empty?)]
+end
+actor = (e = base.game.current_entity).player? ? e.name : e.owner.name
+
+jobs = plans.flat_map do |name, cmds|
+  (0...o[:games]).map do |g|
+    lambda do
+      table = base.branch
+      bots = names.each_with_index.to_h { |n, i| [n, Bot.new(weights, rng: Random.new(((o[:seed] + g) * 101) + i), noise: o[:noise], lays: o[:lays])] }
+      todo = cmds.dup
+      until todo.empty?
+        ent = table.game.current_entity
+        turn = ent.player? ? ent.name : ent.owner&.name
+        table.play(turn == actor ? Commands.new(table).parse(todo.shift) : bots[turn].choose(table))
+      end
+      Runner.play(table, bots).scores
+    end
+  end
+end
+results = Runner.parallel(jobs).each_slice(o[:games]).to_a
+broken = results.flatten.filter_map { |r| r['error'] }
+warn "#{broken.size} runs failed: #{broken.tally.max_by(&:last).first}" if broken.any?
+
+report = plans.zip(results).map do |(name, _), set|
+  ok = set.filter_map { |r| r['ok'] }
+  next [name, nil] if ok.empty?
+
+  avg = names.to_h { |n| [n, ok.sum { |r| r[n] } / ok.size.to_f] }
+  wins = names.to_h { |n| [n, ok.count { |r| r[n] == r.values.max } / ok.size.to_f] }
+  mine = ok.map { |r| r[actor] - r.reject { |n, _| n == actor }.values.max }
+  mean = mine.sum / mine.size.to_f
+  err = Math.sqrt(mine.sum { |x| (x - mean)**2 } / [mine.size - 1, 1].max / mine.size)
+  [name, { avg: avg, wins: wins, margin: mean, error: err, games: ok.size }]
+end
+puts "#{actor} at #{o[:at]}, #{o[:games]} games per plan"
+puts format("%-18s %s   #{actor} margin", 'plan', names.map { |n| format('%12s', n) }.join)
+report.each do |name, r|
+  next puts(format('%-18s could not be played', name)) unless r
+
+  puts format('%-18s %s   %+7.0f +/- %-4.0f', name[0, 18], names.map { |n| format('%6.0f %4.0f%%', r[:avg][n], r[:wins][n] * 100) }.join(' '), r[:margin], r[:error])
+end
+puts '(average score and share of wins for each player)'
+File.write(o[:json], JSON.pretty_generate(report.to_h)) if o[:json]

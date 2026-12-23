@@ -1,0 +1,44 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Self-test: replays finished games, compares the route finder with the routes players
+# ran (and with the engine's own scoring), then plays a few bot games to the end.
+require_relative '../lib/runner'
+
+quick = ARGV.include?('--quick')
+bad = 0
+files = Dir["#{ENGINE_DIR}/public/fixtures/1894/*.json"] + Dir[File.expand_path('../games/278947.json', __dir__)]
+files.each do |f|
+  d = JSON.parse(File.read(f))
+  g = GAME_1894.new(d['players'].to_h { |p| [p['id'], p['name']] }, id: d['id'], seed: d['settings']['seed'])
+  keep, = GAME_1894.filtered_actions(d['actions'])
+  runs = short = wrong = 0
+  d['actions'].each_with_index do |a, i|
+    next unless keep[i]
+
+    if a['type'] == 'run_routes'
+      c = g.corporation_by_id(a['entity'])
+      r = Router.new(g)
+      set = r.best(c)
+      mine = set.sum { |_, x| x.revenue }
+      runs += 1
+      short += 1 if mine < a['routes'].sum { |x| x['revenue'] || 0 }
+      wrong += 1 if Engine::Action::Base.action_from_h(r.to_action(c, set), g).routes.sum(&:revenue) != mine
+    end
+    g.process_action(a)
+  end
+  same = d['result'].transform_keys(&:to_s) == g.result.transform_keys(&:to_s)
+  bad += short + wrong + (same ? 0 : 1)
+  puts "#{File.basename(f)}: scores #{same ? 'match' : 'DIFFER'}, #{runs} runs, #{short} beaten by a player, #{wrong} scored differently by the engine"
+end
+
+n = quick ? 4 : 30
+names = %w[A B C].each_with_index.to_h { |x, i| [i + 1, x] }
+res = Runner.parallel(Array.new(n) do |i|
+  -> { Runner.play(Table.new(names, seed: i + 1), names.values.to_h { |x| [x, Bot.new({}, rng: Random.new(i))] }).scores }
+end)
+fail_ = res.filter_map { |r| r['error'] }
+bad += fail_.size
+puts "#{n} bot games, #{fail_.size} failed#{": #{fail_.first}" if fail_.any?}"
+puts bad.zero? ? 'all good' : "#{bad} problems"
+exit(bad.zero? ? 0 : 1)

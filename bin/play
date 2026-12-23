@@ -1,0 +1,128 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Take turns in 1894, from a new game or from any point in a saved one.
+#   bin/play                                         new three-player game, you sit first
+#   bin/play games/278947.json --at SR10 --seat C
+#   bin/play games/278947.json --at OR8.1 --seat B --weights weights/learned.json
+require 'optparse'
+require_relative '../lib/commands'
+
+o = { seats: nil, weights: File.expand_path('../weights/learned.json', __dir__), seed: rand(1..99_999), players: %w[You Bot1 Bot2], lays: 40 }
+OptionParser.new do |p|
+  p.banner = 'usage: bin/play [GAME.json] [options]'
+  p.on('--at LABEL', 'SR9, OR8.1, or OR8.1/CFOR for one company\'s turn') { |v| o[:at] = v }
+  p.on('--seat NAMES', 'players you control, comma separated ("all" for everyone)') { |v| o[:seats] = v.split(',') }
+  p.on('--weights FILE') { |v| o[:weights] = v }
+  p.on('--seed N', Integer) { |v| o[:seed] = v }
+  p.on('--players LIST', 'names for a new game') { |v| o[:players] = v.split(',') }
+  p.on('--marks', 'list the points you can start from') { o[:marks] = true }
+end.parse!
+
+weights = File.file?(o[:weights]) ? JSON.parse(File.read(o[:weights]))['weights'] : {}
+table = ARGV[0] ? Table.load(ARGV[0]) : Table.new(o[:players].each_with_index.to_h { |n, i| [i + 1, n] }, seed: o[:seed])
+if ARGV[0] && (o[:at] || o[:marks])
+  marks = Table.index(table)
+  if o[:marks]
+    puts marks.keys.reject { |k| k.include?('/') }.join(' ')
+    exit
+  end
+  table = table.branch(marks[o[:at]] || abort("no point called #{o[:at]}; try --marks"))
+end
+names = table.names.values
+mine = o[:seats] || [names.first]
+mine = names if mine == ['all']
+abort "seats: #{names.join(', ')}" unless (mine - names).empty?
+
+bots = names.to_h { |n| [n, Bot.new(weights, rng: Random.new(o[:seed]), lays: o[:lays])] }
+cmd = Commands.new(table)
+past = [] # action counts, for undo
+shown = table.game.log.size
+
+news = lambda do
+  msgs = table.game.log.to_a
+  msgs[shown..]&.each do |m|
+    s = m.message.to_s
+    puts "  #{s}" unless s.empty? || s.match?(/ skips | collects /)
+  end
+  shown = msgs.size
+end
+who = -> { (e = table.game.current_entity).player? ? e.name : e.owner&.name }
+play = lambda do |action|
+  size = table.actions.size
+  table.play(action)
+  past << size
+rescue Engine::GameError => e
+  msg = e.message
+  msg = "it is time to: #{table.game.round.active_step.description} (try moves)" if msg.start_with?('Blocking step')
+  puts "  not allowed: #{msg}"
+  table = table.branch(size)
+  cmd = Commands.new(table)
+  shown = table.game.log.size
+end
+bot_move = lambda do
+  size = table.actions.size
+  done = false
+  table = Runner.play(table, bots) { |t| done || (done = t.actions.size > size) }
+  cmd = Commands.new(table)
+  past << size
+end
+
+cmd.show
+interactive = $stdin.tty?
+loop do
+  if !table.game.finished && !mine.include?(who.call)
+    bot_move.call
+    news.call
+    cmd.turn if table.game.finished || mine.include?(who.call)
+    next
+  end
+  print "#{table.label} #{table.game.finished ? 'over' : who.call}> " if interactive
+  line = $stdin.gets or break
+  line = line.strip
+  next if line.empty? || line.start_with?('#')
+
+  puts "\n$ #{line}" unless interactive
+  word, arg = line.split(/\s+/, 2)
+  begin
+    case word.downcase
+    when 'quit', 'exit' then break
+    when 'help' then puts Commands::HELP
+    when 'show' then cmd.show
+    when 'moves' then cmd.moves
+    when 'lays' then cmd.lays(arg)
+    when 'routes' then cmd.routes(arg)
+    when 'log' then puts(table.game.log.to_a.last((arg || 20).to_i).map { |m| "  #{m.message}" })
+    when 'save'
+      table.save(arg || 'games/branch.json')
+      puts "  saved #{arg || 'games/branch.json'}"
+    when 'undo'
+      back = past.pop((arg || 1).to_i).first
+      puts '  nothing to undo' unless back
+      if back
+        table = table.branch(back)
+        cmd = Commands.new(table)
+        shown = table.game.log.size
+        cmd.turn
+      end
+    when 'bot'
+      bot_move.call
+      news.call
+      cmd.turn
+    when 'go'
+      size = table.actions.size
+      goal = (arg || 'END').upcase
+      table = Runner.play(table, bots) { |t| t.label == goal && t.actions.size > size }
+      cmd = Commands.new(table)
+      past << size
+      shown = table.game.log.size
+      cmd.show
+    else
+      play.call(cmd.parse(line))
+      news.call
+      cmd.turn if table.game.finished || mine.include?(who.call)
+    end
+  rescue Commands::Bad, KeyError => e
+    puts "  #{e.message}"
+  end
+end

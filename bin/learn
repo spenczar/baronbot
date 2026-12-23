@@ -1,0 +1,39 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Tune the bot by self-play.
+#   bin/learn --rounds 10 --out weights/mine.json
+#   bin/learn --from games/278947.json --at SR7,OR8.1 --out weights/late.json
+require 'optparse'
+require_relative '../lib/learner'
+
+o = { rounds: 5, games: 12, population: 14, spread: 0.35, out: 'weights/learned.json', seed: 1 }
+OptionParser.new do |p|
+  p.on('--rounds N', Integer) { |v| o[:rounds] = v }
+  p.on('--games N', Integer, 'games per candidate (use a multiple of 3)') { |v| o[:games] = v }
+  p.on('--population N', Integer) { |v| o[:population] = v }
+  p.on('--spread X', Float, 'how far variations stray, default 0.35') { |v| o[:spread] = v }
+  p.on('--start FILE', 'weights to start from') { |v| o[:start] = v }
+  p.on('--from GAME', 'start from positions in this game') { |v| o[:from] = v }
+  p.on('--at LIST', 'positions, e.g. SR7,OR8.1') { |v| o[:at] = v }
+  p.on('--out FILE') { |v| o[:out] = v }
+  p.on('--seed N', Integer) { |v| o[:seed] = v }
+end.parse!
+
+start = Bot::WEIGHTS
+start = start.merge(JSON.parse(File.read(o[:start]))['weights'].transform_keys(&:to_sym)) if o[:start]
+from = nil
+if o[:from]
+  full = Table.load(o[:from])
+  marks = Table.index(full)
+  from = (o[:at] || 'SR1').split(',').map { |m| full.branch(marks.fetch(m)) }
+end
+l = Learner.new(start: start, population: o[:population], games: o[:games], spread: o[:spread], seed: o[:seed], from: from, out: o[:out])
+t = Time.now
+(1..o[:rounds]).each do |r|
+  s = l.step(r)
+  puts format('round %<r>d  %<s>4ds  best share %<b>.3f  check share %<c>.3f win %<w>.2f broke %<k>d  %<x>s', r: r, s: Time.now - t,
+              b: s[:best][:share], c: s[:check][:share], w: s[:check][:win], k: s[:check][:broke] + s[:best][:broke], x: s[:replaced] ? 'new champion' : 'champion stays')
+  $stdout.flush
+end
+puts "saved #{o[:out]}"
