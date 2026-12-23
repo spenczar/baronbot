@@ -1,0 +1,97 @@
+//! Why did the bot do that? Prints the complete turns its search scored at a trace position,
+//! best first, with each score broken down by part.
+//!     cargo run --release -p bot --bin why -- traces/human.txt.gz 273544 40 base
+//! Options after the bot: --top N lines (default 12); --outlook shows, after each line, the
+//! company-by-company outlook its last position was scored on.
+
+use std::path::Path;
+
+use bot::eval::{PARTS, horizon, outlook_lines};
+use bot::player::{Brain, Player, decider, decision_rng};
+use bot::search::search;
+use bot::starts::read_trace;
+
+fn fail(msg: &str) -> ! {
+    eprintln!("why: {msg}");
+    std::process::exit(2);
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() < 4 {
+        fail("usage: why TRACE GAME POSITION BOT [--top N] [--outlook]");
+    }
+    let (file, game, at) = (&args[0], &args[1], &args[2]);
+    let at: usize = at.parse().unwrap_or_else(|_| fail("bad position"));
+    let player = Player::parse(&args[3]).unwrap_or_else(|e| fail(&e));
+    let mut top = 12;
+    let mut show_outlook = false;
+    let mut rest = args[4..].iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--top" => {
+                top = rest
+                    .next()
+                    .and_then(|x| x.parse().ok())
+                    .unwrap_or_else(|| fail("--top needs a number"))
+            }
+            "--outlook" => show_outlook = true,
+            _ => fail(&format!("unknown option {a}")),
+        }
+    }
+    let Brain::Bot(bot) = &player.brain else {
+        fail("give a bot, not a random player")
+    };
+    let games = read_trace(Path::new(file)).unwrap_or_else(|e| fail(&e));
+    let g = games
+        .iter()
+        .find(|g| g.name == *game)
+        .unwrap_or_else(|| fail(&format!("no game {game} in {file}")));
+    let s = g.position(at).unwrap_or_else(|e| fail(&e));
+    if s.over() {
+        fail("the game is over at that position");
+    }
+    let (ent, kind) = s.turn_of();
+    let me = decider(&s);
+    println!(
+        "{} {} position {at}: {:?} {kind}, decided by {}",
+        g.name,
+        s.label(),
+        ent,
+        g.setup.players[me]
+    );
+    if let Some(mv) = g.moves.get(at) {
+        println!("played in the trace: {mv}");
+    }
+    // seed 0, as a deal would give its first game
+    let mut rng = decision_rng(0, at, player.salt);
+    let lines = search(&s, bot, &mut rng);
+    println!("{} complete turns scored; best first", lines.len());
+    let used: Vec<usize> = (0..PARTS.len())
+        .filter(|&i| bot.weights.parts[i] != 0.0)
+        .collect();
+    let head: Vec<String> = used.iter().map(|&i| format!("{:>10}", PARTS[i])).collect();
+    println!("{:>10} {}  moves", "value", head.join(" "));
+    for l in lines.iter().take(top) {
+        let parts: Vec<String> = used
+            .iter()
+            .map(|&i| format!("{:>10.1}", l.score.0[i]))
+            .collect();
+        let moves: Vec<String> = l.moves().iter().map(|m| m.to_string()).collect();
+        println!(
+            "{:>10.1} {}  {}",
+            l.value,
+            parts.join(" "),
+            moves.join("; ")
+        );
+        if show_outlook {
+            let mut end = s;
+            for &m in l.moves() {
+                end.apply(m);
+            }
+            for x in outlook_lines(&end, &bot.weights, horizon(&s, &bot.weights)) {
+                println!("{:>12}{x}", "");
+            }
+        }
+    }
+}

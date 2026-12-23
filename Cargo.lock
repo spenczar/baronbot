@@ -21,6 +21,8 @@ dependencies = [
 name = "bot"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "sha2",
  "sim",
 ]
 

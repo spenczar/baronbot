@@ -1,0 +1,637 @@
+//! Scoring a position for one player, in money, part by part (docs/02-fair-test.md).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use sim::data::{
+    COMPANY_MAJOR, COMPANY_VALUE, LONDON_BONUS_FERRY_SUPPLY_HEX, NONE, TRAIN_PRICE, TRAIN_RUSTS_ON,
+};
+use sim::{MAX_PLAYERS, NCOMPANIES, NCORPS, NMINORS, NORD, NTRAINS, Round, Routes, SQG, State};
+
+use crate::rng::mix;
+
+/// The parts of the evaluation, in the order they are built.
+pub const PARTS: [&str; 7] = [
+    "worth",
+    "income",
+    "train_life",
+    "price",
+    "growth",
+    "frontier",
+    "rivals",
+];
+pub const WORTH: usize = 0;
+pub const INCOME: usize = 1;
+pub const TRAIN_LIFE: usize = 2;
+pub const PRICE: usize = 3;
+pub const RIVALS: usize = 6;
+pub const NPARTS: usize = PARTS.len();
+
+/// Numbers the parts use, which a weights file may also set.
+pub const SETTINGS: [&str; 2] = ["pay_rate", "train_rate"];
+pub const NSETTINGS: usize = SETTINGS.len();
+/// the share of operating rounds in which a company pays out
+pub const PAY_RATE: usize = 0;
+/// trains bought per operating round, which sets how soon phases change
+pub const TRAIN_RATE: usize = 1;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5];
+
+/// A guess at what a company that has not yet run will earn per operating round, by phase.
+/// From the Ruby bot (lib/bot.rb, NEW_COMPANY_REVENUE).
+const NEW_COMPANY_REVENUE: [f64; 7] = [60.0, 120.0, 150.0, 220.0, 250.0, 250.0, 230.0];
+
+/// The 6 train starts phase Red, which closes the privates; the D starts Purple, which
+/// closes SQG and ends the game a set later.
+const SIX: usize = 4;
+const D: usize = 6;
+/// the 3 train starts phase Green
+const GREEN: usize = 1;
+
+/// One weight per part, and the settings. A weight of 0 turns its part off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weights {
+    pub parts: [f64; NPARTS],
+    pub settings: [f64; NSETTINGS],
+}
+
+impl Weights {
+    /// A weights file: one `name value` per line; `#` starts a comment. Parts left out are
+    /// 0; settings left out keep their defaults.
+    pub fn parse(text: &str) -> Result<Weights, String> {
+        let mut w = Weights {
+            parts: [0.0; NPARTS],
+            settings: DEFAULT_SETTINGS,
+        };
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap().trim();
+            if line.is_empty() {
+                continue;
+            }
+            let (k, v) = line
+                .split_once(char::is_whitespace)
+                .ok_or_else(|| format!("expected `name value`: {line}"))?;
+            w.set(k, v.trim())?;
+        }
+        Ok(w)
+    }
+
+    pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
+        let v: f64 = value
+            .parse()
+            .map_err(|_| format!("bad value for {name}: {value}"))?;
+        if let Some(i) = PARTS.iter().position(|p| *p == name) {
+            self.parts[i] = v;
+        } else if let Some(i) = SETTINGS.iter().position(|p| *p == name) {
+            self.settings[i] = v;
+        } else {
+            return Err(format!("unknown weight {name}"));
+        }
+        Ok(())
+    }
+}
+
+/// A position's score for one player, part by part, each already weighted. The rivals part
+/// is the deduction for the best rival.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Score(pub [f64; NPARTS]);
+
+impl Score {
+    pub fn total(&self) -> f64 {
+        self.0.iter().sum()
+    }
+}
+
+// ---- timing ------------------------------------------------------------------
+
+/// Operating rounds still to come, counting the current one.
+pub fn ors_left(s: &State, train_rate: f64) -> f64 {
+    if s.over() {
+        return 0.0;
+    }
+    let in_or = s.round == Round::Operating;
+    let here = if in_or {
+        (s.ors as f64 - s.round_num as f64 + 1.0).max(0.0)
+    } else {
+        0.0
+    };
+    if s.final_turn != 0 {
+        // the game ends with the set of operating rounds in turn final_turn
+        let sets = s.final_turn as f64 - s.turn as f64 + if in_or { 0.0 } else { 1.0 };
+        let per = sim::data::PHASE_ORS[s.phase as usize] as f64;
+        return here + sets.max(0.0) * per;
+    }
+    // the D comes once the trains before it are sold, and one more set follows it
+    here + trains_before(s, D) / train_rate + 3.0
+}
+
+/// The operating rounds left as the search's root position sees them. One turn's train
+/// purchases do not set the game's pace; everyone's do. If a position counted the trains
+/// still in the depot for itself, each train bought would shorten the game for all of the
+/// buyer's income, every bot would wait for the others to buy, and games stayed in Yellow
+/// until a stock price reached 450. A position whose end is fixed, by Purple, counts that.
+pub fn horizon(root: &State, w: &Weights) -> f64 {
+    ors_left(root, w.settings[TRAIN_RATE])
+}
+
+/// The rest of the game as a position pictures it: how many operating rounds are left, and
+/// each company's price at the end.
+struct Future {
+    ors: f64,
+    prices: [f64; NCORPS],
+}
+
+/// Plays the market forward on a copy of the position, for the operating rounds the root
+/// expects (`horizon`), or fewer if a price reaches 450 first. In each operating round a
+/// floated company that has a train, or the cash for one, pays and its price moves right;
+/// one that has neither withholds and moves left (Dividend#process_dividend). At the end of
+/// each stock round, sold-out companies rise (rules 3.3). Unlike the train clock this is the
+/// position's own: one sale into the pool stops a company rising.
+fn future(s: &State, w: &Weights, horizon: f64) -> Future {
+    let mut prices = [0.0; NCORPS];
+    let price_of = |t: &State, prices: &mut [f64; NCORPS]| {
+        for (c, p) in prices.iter_mut().enumerate() {
+            if t.corps[c].has_price {
+                *p = t.price(c) as f64;
+            }
+        }
+    };
+    price_of(s, &mut prices);
+    if s.over() {
+        return Future { ors: 0.0, prices };
+    }
+    let total = if s.final_turn != 0 {
+        ors_left(s, w.settings[TRAIN_RATE])
+    } else {
+        horizon
+    };
+    let train_price = TRAIN_PRICE[cheapest_depot_train(s) as usize] as i32;
+    let mut t = *s;
+    let mut current = s.round == Round::Operating;
+    let mut set_left = if current {
+        (s.ors as i32 - s.round_num as i32 + 1).max(0)
+    } else {
+        0
+    };
+    let mut played = 0;
+    let mut ended = false;
+    'game: while (played as f64) < total.round() {
+        if set_left == 0 {
+            t.sold_out_movement();
+            if t.max_reached {
+                ended = true;
+                break;
+            }
+            set_left = sim::data::PHASE_ORS[t.phase as usize] as i32;
+        }
+        for c in 0..NCORPS {
+            let k = &t.corps[c];
+            if !k.floated || (current && done_this_round(s, c)) {
+                continue;
+            }
+            if k.ntrains > 0 || k.cash >= train_price {
+                t.move_right(c);
+            } else {
+                t.move_left(c);
+            }
+            if t.max_reached {
+                played += 1;
+                ended = true;
+                break 'game;
+            }
+        }
+        current = false;
+        played += 1;
+        set_left -= 1;
+    }
+    price_of(&t, &mut prices);
+    Future {
+        ors: if ended { played as f64 } else { total },
+        prices,
+    }
+}
+
+/// Trains still in the depot ahead of the first of this kind.
+fn trains_before(s: &State, kind: usize) -> f64 {
+    s.depot[..kind.min(NTRAINS)].iter().map(|&n| n as f64).sum()
+}
+
+/// Whether a company's revenue for the current operating round is already decided.
+fn done_this_round(s: &State, c: usize) -> bool {
+    if s.round != Round::Operating {
+        return false;
+    }
+    let n = s.nentities as usize;
+    match s.entities[..n].iter().position(|&x| x as usize == c) {
+        Some(i) if i < s.entity_index as usize => true,
+        Some(i) if i == s.entity_index as usize => s.corps[c].ran != 0,
+        _ => false,
+    }
+}
+
+// ---- revenue -------------------------------------------------------------------
+
+thread_local! {
+    /// Best runs already found, by map, company and trains. Most positions a search scores
+    /// differ from their parent by a move that leaves the map alone.
+    static REVENUE: RefCell<HashMap<u64, u32>> = RefCell::new(HashMap::new());
+}
+
+/// A fingerprint of everything on the map a route depends on.
+fn map_key(s: &State) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |b: u8| {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    };
+    eat(s.phase);
+    for x in &s.hexes {
+        eat(x.tile);
+        eat(x.rot);
+        for city in &x.tokens {
+            for &t in city {
+                eat(t);
+            }
+        }
+        eat(x.nslots[0]);
+        eat(x.nslots[1]);
+    }
+    h
+}
+
+/// A fingerprint of the part of the map a company's runs depend on: the hexes its track
+/// reaches from its tokens, and whether it has the London bonus. Its routes cannot leave
+/// those hexes, so a tile laid where it cannot reach leaves its runs as they were.
+pub fn company_map_key(s: &State, c: usize) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |b: u8| {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    };
+    eat(s.phase);
+    eat(c as u8);
+    eat(s.corps[c].ferry as u8);
+    eat(s.tokened_by(LONDON_BONUS_FERRY_SUPPLY_HEX as usize, 0, c) as u8);
+    let reachable = s.graph(c).reachable;
+    for (i, x) in s.hexes.iter().enumerate() {
+        if reachable & (1 << i) == 0 {
+            continue;
+        }
+        eat(i as u8);
+        eat(x.tile);
+        eat(x.rot);
+        for city in &x.tokens {
+            for &t in city {
+                eat(t);
+            }
+        }
+        eat(x.nslots[0]);
+        eat(x.nslots[1]);
+    }
+    h
+}
+
+/// One position's map, for the questions about runs that an evaluation asks of it.
+struct Map<'a> {
+    s: &'a State,
+    key: u64,
+    /// `company_map_key` by company, worked out when first needed; 0 until then
+    company_keys: [u64; NCORPS],
+    /// built at the first question the caches cannot answer
+    routes: Option<Routes<'a>>,
+}
+
+impl<'a> Map<'a> {
+    fn new(s: &'a State) -> Map<'a> {
+        Map {
+            s,
+            key: map_key(s),
+            company_keys: [0; NCORPS],
+            routes: None,
+        }
+    }
+
+    /// The company's best run on this map with trains of these kinds. Runs are kept by the
+    /// whole map, which is quick to fingerprint, and by the part the company reaches.
+    fn revenue(&mut self, c: usize, kinds: &[u8]) -> f64 {
+        let s = self.s;
+        let mut sorted = [NONE; 4];
+        sorted[..kinds.len()].copy_from_slice(kinds);
+        sorted.sort();
+        let with_trains = |mut key: u64| {
+            for k in sorted {
+                key = mix(key, k as u64);
+            }
+            key
+        };
+        let whole = with_trains(mix(self.key, c as u64 | (s.corps[c].ferry as u64) << 8));
+        if let Some(r) = REVENUE.with(|r| r.borrow().get(&whole).copied()) {
+            return r as f64;
+        }
+        if self.company_keys[c] == 0 {
+            self.company_keys[c] = company_map_key(s, c);
+        }
+        // a different stream of keys from the whole map's
+        let part = with_trains(mix(self.company_keys[c], 0x5041_5254));
+        let routes = &mut self.routes;
+        REVENUE.with(|r| {
+            let mut r = r.borrow_mut();
+            if r.len() > 400_000 {
+                r.clear();
+            }
+            let rev = *r.entry(part).or_insert_with(|| {
+                routes
+                    .get_or_insert_with(|| Routes::new(s))
+                    .revenue(c, kinds)
+            });
+            r.insert(whole, rev);
+            rev as f64
+        })
+    }
+}
+
+/// The cheapest train a company could buy from the depot now.
+fn cheapest_depot_train(s: &State) -> u8 {
+    (0..NTRAINS).find(|&k| s.depot[k] > 0).unwrap_or(D) as u8
+}
+
+/// What the future holds, worked out once per position.
+struct Outlook {
+    /// expected payouts per 10% share for the rest of the game
+    per_share: [f64; NCORPS],
+    /// the change in that once trains rust and must be replaced
+    rust: [f64; NCORPS],
+    /// what a company's president will probably have to pay toward its next train
+    debt: [f64; NCORPS],
+    /// a private's income until it closes, less the face value that `worth` counts, which
+    /// disappears when it closes
+    private: [f64; NCOMPANIES],
+}
+
+/// `ors` is how many operating rounds are left (`future`).
+fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
+    let rate = w.settings[TRAIN_RATE];
+    let pay = w.settings[PAY_RATE];
+    let mut map = Map::new(s);
+    let mut per_share = [0.0; NCORPS];
+    let mut rust = [0.0; NCORPS];
+    let mut debt = [0.0; NCORPS];
+    for c in 0..NCORPS {
+        let k = &s.corps[c];
+        if !k.ipoed {
+            continue;
+        }
+        let left = (ors - if done_this_round(s, c) { 1.0 } else { 0.0 }).max(0.0);
+        let trains = &k.trains[..k.ntrains as usize];
+        let earning = k.floated && k.tok_hex[0] != NONE;
+        let (rev, rounds) = if !trains.is_empty() {
+            (map.revenue(c, trains), left)
+        } else if earning {
+            // it must buy a train before it earns
+            (map.revenue(c, &[cheapest_depot_train(s)]), left - 1.0)
+        } else {
+            (NEW_COMPANY_REVENUE[s.phase as usize], left - 1.0)
+        };
+        let plain = rev * rounds.max(0.0);
+        // A company earns nothing until it floats, at 60% sold, and floating takes a share
+        // per stock turn. Counting its income in full from the par made every par look free
+        // (the shares hold their price in `worth`), so the bot parred one company after
+        // another and floated none.
+        let floating = if k.floated {
+            1.0
+        } else {
+            ((100 - s.ipo_percent(c)) as f64 / 60.0).min(1.0)
+        };
+        per_share[c] = plain * pay / 10.0 * floating;
+        if earning && w.parts[TRAIN_LIFE] != 0.0 {
+            let (lasting, owed) = train_life(s, &mut map, c, left, rate, pay);
+            rust[c] = (lasting - plain) * pay / 10.0;
+            debt[c] = owed;
+        }
+    }
+    // privates have paid already in this operating round
+    let future = ors
+        - if s.round == Round::Operating {
+            1.0
+        } else {
+            0.0
+        };
+    let mut private = [0.0; NCOMPANIES];
+    for (co, out) in private.iter_mut().enumerate() {
+        let now = s.company_revenue(co) as f64;
+        let income = if COMPANY_MAJOR[co] != NONE {
+            // closes when its company first operates
+            now
+        } else if co == SQG as usize {
+            // pays 70 once Saint-Quentin is green and 100 once brown, until Purple; with
+            // nothing there yet, count 70 from when green tiles arrive
+            let left = (trains_before(s, D) / rate).min(future).max(0.0);
+            if now > 0.0 {
+                now * left
+            } else {
+                70.0 * (left - trains_before(s, GREEN) / rate - 1.0).max(0.0)
+            }
+        } else {
+            now * (trains_before(s, SIX) / rate).min(future).max(0.0)
+        };
+        *out = income - COMPANY_VALUE[co] as f64;
+    }
+    Outlook {
+        per_share,
+        rust,
+        debt,
+        private,
+    }
+}
+
+/// The outlook, company by company, for reading by eye (`why --outlook`).
+pub fn outlook_lines(s: &State, w: &Weights, horizon: f64) -> Vec<String> {
+    let f = future(s, w, horizon);
+    let o = outlook(s, w, f.ors);
+    let mut out = vec![format!("operating rounds left {:.1}", f.ors)];
+    for c in 0..NCORPS {
+        let k = &s.corps[c];
+        if !k.ipoed {
+            continue;
+        }
+        let trains: Vec<&str> = k.trains[..k.ntrains as usize]
+            .iter()
+            .map(|&t| sim::data::TRAIN_NAMES[t as usize])
+            .collect();
+        out.push(format!(
+            "{:>6} cash {:>5} trains {:<12} per share {:>7.1} rust {:>7.1} debt {:>6.1} price {:>4} to {:>4}",
+            sim::data::CORP_NAMES[c],
+            k.cash,
+            trains.join(","),
+            o.per_share[c],
+            o.rust[c],
+            o.debt[c],
+            if k.has_price { s.price(c) } else { 0 },
+            f.prices[c]
+        ));
+    }
+    out
+}
+
+/// A company's revenue for the `left` operating rounds to come as its trains rust one by
+/// one, and what its president will probably owe toward the trains that replace them.
+/// Whenever a company is left without a train it buys the one on sale then, and runs it
+/// from the round after until it too rusts. Whatever its treasury cannot cover by then,
+/// counting the share of revenue it keeps (`1 - pay`), its president pays
+/// (docs/02-fair-test.md, "Train life").
+fn train_life(s: &State, map: &mut Map, c: usize, left: f64, rate: f64, pay: f64) -> (f64, f64) {
+    let k = &s.corps[c];
+    let mut trains: Vec<(f64, u8)> = k.trains[..k.ntrains as usize]
+        .iter()
+        .map(|&t| (rusts_at(s, t as usize, rate).min(left), t))
+        .collect();
+    trains.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut total = 0.0;
+    let mut from = 0.0;
+    for i in 0..trains.len() {
+        let life = trains[i].0;
+        if life > from {
+            let kinds: Vec<u8> = trains[i..].iter().map(|x| x.1).collect();
+            total += map.revenue(c, &kinds) * (life - from);
+            from = life;
+        }
+    }
+    let mut cash = k.cash as f64 + (1.0 - pay) * total;
+    let mut owed = 0.0;
+    while from < left {
+        let kind = on_sale_at(s, from, rate);
+        cash -= TRAIN_PRICE[kind] as f64;
+        if cash < 0.0 {
+            owed -= cash;
+            cash = 0.0;
+        }
+        let until = rusts_at(s, kind, rate).min(left);
+        // A D's run is estimated by a 7's. With no limit on stops, the router tries every
+        // path through the network, which took most of the bot's time, for a guess about
+        // rounds far enough ahead that the map will have changed anyway.
+        let routed = if kind == D { D - 1 } else { kind };
+        let earned = map.revenue(c, &[routed as u8]) * (until - from - 1.0).max(0.0);
+        total += earned;
+        cash += (1.0 - pay) * earned;
+        // a train that rusts before it runs still takes a round to replace
+        from = until.max(from + 1.0);
+    }
+    (total, owed)
+}
+
+/// When, in operating rounds from now, a train of this kind rusts.
+fn rusts_at(s: &State, kind: usize, rate: f64) -> f64 {
+    let on = TRAIN_RUSTS_ON[kind];
+    if on == NONE {
+        f64::INFINITY
+    } else {
+        trains_before(s, on as usize) / rate
+    }
+}
+
+/// The train the depot will be selling this many operating rounds from now.
+fn on_sale_at(s: &State, when: f64, rate: f64) -> usize {
+    (0..NTRAINS)
+        .find(|&k| s.depot[k] > 0 && trains_before(s, k + 1) / rate > when)
+        .unwrap_or(D)
+}
+
+/// What winning a private at `price` would be worth to its buyer. A bid's result shows only
+/// when the auction resolves, so the evaluation credits the top bidder with it now.
+fn bid_value(s: &State, o: &Outlook, co: usize, price: f64) -> f64 {
+    let mut v = o.private[co] + COMPANY_VALUE[co] as f64 - price;
+    if co == NMINORS as usize {
+        // it brings a Nord share
+        let nord = NORD as usize;
+        let at = if s.corps[nord].has_price {
+            s.price(nord) as f64
+        } else {
+            100.0
+        };
+        v += at + o.per_share[nord];
+    }
+    let major = COMPANY_MAJOR[co];
+    if major != NONE {
+        // the president's certificate, parred by the buyer
+        v += 2.0 * (100.0 + o.per_share[major as usize]);
+    }
+    v
+}
+
+/// Each player's unweighted part values. A finished game counts actual worth only.
+fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYERS] {
+    let mut v = [[0.0; NPARTS]; MAX_PLAYERS];
+    for (p, row) in v.iter_mut().enumerate().take(s.n()) {
+        row[WORTH] = s.worth(p) as f64;
+    }
+    if s.over() || w.parts[1..].iter().all(|&x| x == 0.0) {
+        return v;
+    }
+    let f = future(s, w, horizon);
+    let o = outlook(s, w, f.ors);
+    for (p, row) in v.iter_mut().enumerate().take(s.n()) {
+        let mut income: f64 = (0..NCORPS)
+            .map(|c| s.num_shares(p, c) as f64 * o.per_share[c])
+            .sum();
+        for co in 0..NCOMPANIES {
+            let x = &s.companies[co];
+            if x.owner as usize == p && !x.closed {
+                income += o.private[co];
+            }
+        }
+        row[INCOME] = income;
+        let mut life = 0.0;
+        for c in 0..NCORPS {
+            life += s.num_shares(p, c) as f64 * o.rust[c];
+            if s.owner(c) == Some(p) {
+                life -= o.debt[c];
+            }
+        }
+        row[TRAIN_LIFE] = life;
+        let mut rise = 0.0;
+        for c in 0..NCORPS {
+            if s.corps[c].has_price {
+                rise += s.num_shares(p, c) as f64 * (f.prices[c] - s.price(c) as f64);
+            }
+        }
+        row[PRICE] = rise;
+    }
+    if s.round == Round::Auction {
+        for co in 0..NCOMPANIES {
+            let bids = &s.bids[co][..s.n()];
+            let top = bids.iter().copied().max().unwrap_or(0);
+            if top > 0 {
+                let p = bids.iter().position(|&b| b == top).unwrap();
+                v[p][INCOME] += bid_value(s, &o, co, top as f64);
+            }
+        }
+    }
+    v
+}
+
+/// Player `me`'s score at `s`, with `horizon` from the search's root (`horizon`).
+pub fn evaluate(s: &State, me: usize, w: &Weights, horizon: f64) -> Score {
+    let st = standings(s, w, horizon);
+    let own = |p: usize| -> f64 { (0..RIVALS).map(|i| w.parts[i] * st[p][i]).sum() };
+    let mut out = Score::default();
+    for i in 0..RIVALS {
+        out.0[i] = w.parts[i] * st[me][i];
+    }
+    if w.parts[RIVALS] != 0.0 {
+        let best = (0..s.n())
+            .filter(|&p| p != me)
+            .map(own)
+            .fold(f64::NEG_INFINITY, f64::max);
+        out.0[RIVALS] = -w.parts[RIVALS] * best;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phase_names_match_the_new_company_guesses() {
+        assert_eq!(sim::data::PHASE_NAMES.len(), NEW_COMPANY_REVENUE.len());
+    }
+}

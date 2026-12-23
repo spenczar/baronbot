@@ -78,6 +78,8 @@ pub struct Game {
     pub worth: [i32; MAX_PLAYERS],
     pub end: End,
     pub moves: usize,
+    /// of the moves played, to tell games apart
+    pub fingerprint: u64,
 }
 
 /// Plays one game to the end. `seats[p]` plays for player p.
@@ -85,6 +87,7 @@ pub fn play(start: &State, seats: &[&Player], deal: u64, max_moves: usize) -> Ga
     let mut s = *start;
     let mut buf: Vec<Move> = Vec::with_capacity(256);
     let mut moves = 0;
+    let mut fingerprint = 0;
     let end = loop {
         if s.over() {
             break if s.max_reached {
@@ -108,13 +111,19 @@ pub fn play(start: &State, seats: &[&Player], deal: u64, max_moves: usize) -> Ga
         let m = choose(&s, &buf, seats[p], &mut rng);
         debug_assert!(buf.iter().any(|x| x.covers(m)), "{m} is not legal");
         s.apply(m);
+        fingerprint = mix(fingerprint, m.0);
         moves += 1;
     };
     let mut worth = [0; MAX_PLAYERS];
     for (p, w) in worth.iter_mut().enumerate().take(s.n()) {
         *w = s.worth(p);
     }
-    Game { worth, end, moves }
+    Game {
+        worth,
+        end,
+        moves,
+        fingerprint,
+    }
 }
 
 /// Every game of a test, numbered `deal * n + seat`, where `seat` is where A sits.
@@ -201,6 +210,8 @@ pub struct Summary {
     pub by_seat: Vec<f64>,
     pub ends: [usize; 3],
     pub moves: f64,
+    /// deals kept whose games differ from every other kept deal's
+    pub distinct: usize,
 }
 
 /// A's result in one game: its win (split on a tie), its share of all worth, and its margin
@@ -235,6 +246,7 @@ pub fn summarize(r: &Results) -> Summary {
     let mut moves = 0usize;
     let mut stalled = 0;
     let mut stalls = [0; 2];
+    let mut seen = std::collections::HashSet::new();
     for deal in r.games.chunks(n) {
         if deal.iter().any(|g| g.end.stalled()) {
             stalled += 1;
@@ -247,6 +259,7 @@ pub fn summarize(r: &Results) -> Summary {
             }
             continue;
         }
+        seen.insert(deal.iter().fold(0, |h, g| mix(h, g.fingerprint)));
         let (mut w, mut s, mut m) = (0.0, 0.0, 0.0);
         for (seat, g) in deal.iter().enumerate() {
             let (win, share, margin) = result(g, n, seat);
@@ -280,6 +293,7 @@ pub fn summarize(r: &Results) -> Summary {
         by_seat,
         ends,
         moves: moves as f64 / (kept * n).max(1) as f64,
+        distinct: seen.len(),
     }
 }
 
@@ -316,6 +330,14 @@ pub fn report(t: &Test, s: &Summary, note: &str) -> String {
         pct(1.0 / s.n as f64),
         seats.join(" ")
     );
+    if s.distinct < s.deals {
+        // the error bars treat every deal as a separate sample
+        let _ = writeln!(
+            o,
+            "only {} of {} deals differ: the error bars are too small",
+            s.distinct, s.deals
+        );
+    }
     let _ = writeln!(o, "share   {}% ± {}", pct(s.share.mean), pct(s.share.se));
     let _ = writeln!(o, "margin  {:+.0} ± {:.0}", s.margin.mean, s.margin.se);
     let _ = writeln!(

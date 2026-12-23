@@ -1,0 +1,5 @@
+# The bot as built so far. Parts not listed are 0 (docs/02-fair-test.md, "The evaluation").
+# train_life is built but off: since the price part, it loses its fair test (docs/fair-tests.md).
+worth 1
+income 1
+price 1

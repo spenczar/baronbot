@@ -174,21 +174,32 @@ parts, in this order, each with a weight:
    revenue, which is its best run with its current trains.
 3. **Train life.** Trains rust as the depot empties, so revenue has a horizon. A company
    that will need a train it cannot afford is a debt of its president, who must pay for it.
-4. **Growth.** Track and tokens that raise revenue once the company has longer trains,
+   Follow the company to the end of the game: whenever it is left without a train it buys
+   the one on sale then, which rusts in its turn. Its cash carries through, with the share
+   of revenue it keeps. Stopping after one replacement made a train bought later look like
+   it never rusts, so owning a train now always looked worse than waiting.
+4. **Price.** Shares are worth the price their company is heading for. Play the market
+   forward on a copy for the operating rounds left: a floated company that has a train, or
+   the cash for one, pays and moves right, and one that has neither withholds and moves
+   left. At each stock round's end, sold-out companies rise. A price reaching 450 stops it.
+   Without this part, bots that valued income rushed a price to 450 and ended the game
+   before anyone else's income counted.
+5. **Growth.** Track and tokens that raise revenue once the company has longer trains,
    measured as its best run with a longer train than it owns.
-5. **Frontier.** The value of places a company's loose track ends point at but do not reach
+6. **Frontier.** The value of places a company's loose track ends point at but do not reach
    yet: what is there (an offboard, a city, a town), less the cost of building there. Only
    the best few count. Without this part, track built toward a city two lays away scores
    nothing, and a whole turn of search cannot see a turn ahead. Start with the hexes next to
-   loose ends, as `Router#frontier` in `lib/router.rb` does. Look further only if a fair test
-   says it helps.
-6. **Rivals.** Subtract the best rival's score, so that holding back the leader counts.
+   loose ends (`State::frontier`). Look further only if a fair test says it helps.
+7. **Rivals.** Subtract the best rival's score, so that holding back the leader counts.
 
 Add another part only if the bot plays something plainly silly without it, and hold it to
 the same test.
 
-**Noise** (optional) multiplies each complete turn's score by 1 ± noise, drawn from the
-decision's random numbers.
+**Noise** multiplies each complete turn's score by 1 ± noise, drawn from the decision's
+random numbers. The default is 0.002, enough to break near-ties. A bot without noise plays
+the same game from the same start every time, and fresh starts come in only ten setups, so
+the fair test reports how many deals differ and warns when some repeat.
 
 **Ties** go to the line whose moves come first in legal-move order, so the bot is
 repeatable.
@@ -211,6 +222,21 @@ repeatable.
 - A price reaching 450 ends the game in the middle of a round. A finished game scores
   actual worth, not the estimate.
 - Scores are floats. Make sure none is ever NaN, and compare them with a total order.
+- How many operating rounds are left comes from the position the search starts at, not
+  from each position it scores. One turn's train purchases do not set the game's pace;
+  everyone's do. Counted per position, each train bought shortened the game for all of the
+  buyer's income, every bot waited for the others to buy, and games stayed in Yellow until
+  a stock price reached 450. A position whose end is fixed, by Purple, counts that.
+- The engine lets a company buy a train from any other company at any price, because the
+  seller's agreement happens outside it. No player here buys from a company another
+  player runs: with nobody to refuse, companies passed their trains around for 1 F, ran
+  them for every company each round, and never bought from the depot. The simulator still
+  offers the move, since the rules allow it with the seller's agreement; the players leave
+  it out.
+- Once the cheapest private has sold, nothing in the rules ends a round of passes in the
+  auction: the privates pay out and the auction goes on (rules 5.1, and the engine's
+  `WaterfallAuction#all_passed!`). A bot that values nothing it could buy passes forever.
+  That is the bot's fault, not the rules', and such a game stalls.
 
 ## Shape of the code
 

@@ -177,6 +177,33 @@ impl State {
     }
 }
 
+impl State {
+    /// The hexes the company's track points into on a side that has no track there yet,
+    /// leaving out hexes where it already reaches a stop. These are where its next lays
+    /// could take it.
+    pub fn frontier(&self, c: usize) -> Vec<usize> {
+        let g = self.graph(c);
+        (0..NHEXES)
+            .filter(|&h| {
+                let edges = g.hexes[h];
+                if edges & CONNECTED == 0 || g.nodes[h] != 0 {
+                    return false;
+                }
+                let hs = &self.hexes[h];
+                let mut built = 0u8;
+                for (a, b) in map::paths(hs.tile as usize, hs.rot) {
+                    for e in [a, b] {
+                        if map::is_edge(e) {
+                            built |= 1 << e;
+                        }
+                    }
+                }
+                edges & 0x3f & !built != 0
+            })
+            .collect()
+    }
+}
+
 impl Walk<'_> {
     fn walk_node(&mut self, h: usize, n: u8, converging_path: bool) {
         let bit = node_bit(n);
