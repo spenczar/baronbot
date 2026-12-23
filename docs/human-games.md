@@ -16,6 +16,7 @@ Players can end a game early with the site's `end_game` action. It is not a move
 trace stops just before it with `end`. The converter still plays it in the engine to check
 the final result.
 
+- 273957: abandoned after the first bid; one position, of no use as a start
 - 275041: ended at SR5
 
 ## Games the pinned engine cannot replay
