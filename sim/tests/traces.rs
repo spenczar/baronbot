@@ -1,0 +1,52 @@
+//! Replays the reference traces. Every state and every list of legal moves must match the
+//! engine's. GAME=random-17 limits a run to one game; DIFFS=n explains the first n failures
+//! (default 1) with a diff against bin/oracle show.
+
+mod common;
+
+use common::{explain, quiet, replay_file, root};
+
+fn check(name: &str) {
+    let file = root().join("traces").join(name);
+    let only = std::env::var("GAME").ok();
+    quiet();
+    let (games, r) = replay_file(&file, only.as_deref());
+    let _ = std::panic::take_hook();
+    let pct = 100.0 * r.matched as f64 / r.positions.max(1) as f64;
+    println!(
+        "{name}: {}/{} games whole, {}/{} positions before the first mismatch ({pct:.2}%)",
+        r.whole, r.games, r.matched, r.positions
+    );
+    let show: usize = std::env::var("DIFFS")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(1);
+    for (i, m) in r.failures.iter().take(show) {
+        println!("{}", explain(&file, &games[*i], m));
+    }
+    let mut firsts: Vec<String> = r
+        .failures
+        .iter()
+        .map(|(i, m)| format!("{}@{}", games[*i].name, m.at))
+        .collect();
+    firsts.truncate(40);
+    if !firsts.is_empty() {
+        println!("first mismatches: {}", firsts.join(" "));
+    }
+    assert!(
+        r.failures.is_empty(),
+        "{} of {} games differ",
+        r.failures.len(),
+        r.games
+    );
+}
+
+#[test]
+fn recorded() {
+    check("recorded.txt.gz");
+}
+
+#[test]
+fn random() {
+    check("random.txt.gz");
+}
