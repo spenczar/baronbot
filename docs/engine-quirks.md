@@ -17,7 +17,11 @@ A company whose graph was cached before such a change keeps the old answers unti
 clear. In `random-52`, Nord's home token fills the city on G14, yet Belge can still lay track
 at H15 through it, because Belge's graph was cached in the previous operating round. In
 `random-1000894`, LF's home reservation and then its token fill a city on H9, and CFOR is
-still offered a token there.
+still offered a token there. The engine then refuses it: `City#place_token` checks the
+city afresh and finds no slot. The same happens after a reservation moves on a split brown
+city. The oracle and the simulator list a city from the cached list only if it passes that
+fresh check (`Oracle#tokens`, `State::token_moves`); the old oracle listed them, and bots
+found the move in their search, where the simulator panicked applying it.
 
 `action_processed` also moves a reservation on a split brown city after a token, by which
 time the next company may already have started its turn and asked the graph.

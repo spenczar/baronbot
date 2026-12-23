@@ -718,7 +718,9 @@ impl State {
                 continue;
             }
             for i in self.cities(h) {
-                if cities[h] & (1 << i) != 0 {
+                // the cached list can be stale, and Tokener#place_token checks the city
+                // afresh (docs/engine-quirks.md)
+                if cities[h] & (1 << i) != 0 && self.city_tokenable_free(h, i, c) {
                     buf.push(Move::new(Kind::Token, h as u8, i as u8, 0));
                 }
             }

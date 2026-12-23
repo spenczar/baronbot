@@ -39,7 +39,10 @@ fn two_home_tokens_leave_the_graph_stale() {
 /// tile there. Neither change clears the graph: G1894::Game#late_corporation_home_hex adds
 /// the reservation with Tile#add_reservation!, and #place_home_token_brown_tile places the
 /// token with City#place_token (engine/lib/engine/game/g_1894/game.rb). CFOR's tokenable
-/// cities were cached in the operating round before, so the city is still offered.
+/// cities were cached in the operating round before, so the engine still opens its token
+/// step and its graph still lists the city. But City#place_token checks the city afresh,
+/// finds no slot and refuses (engine/lib/engine/part/city.rb), so the token is not a legal
+/// move and CFOR can only pass.
 #[test]
 fn a_late_home_leaves_tokenable_cities_stale() {
     let s = position(
@@ -48,7 +51,8 @@ fn a_late_home_leaves_tokenable_cities_stale() {
         1198,
     );
     assert_eq!(s.operator(), CFOR as usize);
-    assert!(legal(&s).iter().any(|m| m == "token H9 0"));
+    assert_eq!(s.turn_of().1, "token");
+    assert_eq!(legal(&s), ["pass"]);
 }
 
 /// On Paris, G1894::Step::Track#legal_tile_rotation? lets a brown tile through at the one

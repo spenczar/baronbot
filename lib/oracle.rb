@@ -196,6 +196,9 @@ class Oracle
     game.graph.tokenable_cities(e).each do |city|
       next if city.hex.id == 'A10'
       next if city.hex.name == held && (left == 2 || (left == 1 && city.tile.reservations.any?))
+      # The graph's list can be stale (docs/engine-quirks.md), and placing the token checks
+      # the city afresh: a reservation added since leaves no slot, and the engine refuses.
+      next unless city.tokenable?(e, free: true)
 
       token_move('', e, city, e)
     end
