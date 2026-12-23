@@ -1,3 +1,4 @@
 engine/
 traces/big-*
 *.tmp
+target/

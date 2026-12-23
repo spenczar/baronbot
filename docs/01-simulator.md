@@ -2,7 +2,7 @@
 
 ## Goal
 
-A Go package that plays 1894 by exactly the same rules as the 18xx.games engine, fast
+A Rust crate that plays 1894 by exactly the same rules as the 18xx.games engine, fast
 enough for look-ahead and training. Nothing else: no bot, no learning, no interface.
 
 Today a bot game takes about 1.4 s, over 70% of it spent finding routes and legal tiles,
@@ -10,13 +10,13 @@ and copying a position takes about 0.3 s. Look-ahead needs both to be far cheape
 
 ## Done when
 
-1. `go test ./...` replays `traces/recorded.txt.gz` (5 finished games, 3,670 positions)
+1. `cargo test --release` replays `traces/recorded.txt.gz` (5 finished games, 3,670 positions)
    and `traces/random.txt.gz` (120 odd games, 85,008 positions). Every state and every
    list of legal moves matches.
 2. 10,000 fresh random games match, made with
    `bin/oracle random --games 10000 --seed 1000000`. That takes about 9 core-hours, so
    run it on a big machine or overnight, in batches.
-3. 1,000 games played by the Go code with its own random moves pass `bin/oracle check`.
+3. 1,000 games played by the Rust code with its own random moves pass `bin/oracle check`.
    This catches mistakes the first two cannot, because the engine did not pick the moves.
 4. The benchmarks below are run and recorded in `docs/benchmarks.md`.
 
@@ -189,8 +189,8 @@ Two positions break the engine and are kept out of the traces:
 
 Suggestions, except the first two, which matter for what comes later.
 
-- `State` is a flat struct with no pointers, maps or slices, so assignment copies it.
-  Aim for under 4 KB.
+- `State` is a flat `Copy` struct of fixed-size arrays: no `Vec`, `Box`, `String` or
+  `HashMap`, so a copy is one `memcpy`. Aim for under 4 KB.
 - `State` has no logging, no history and no randomness. Anything needed to replay a game
   lives outside it.
 - Static data (map, tiles, market, trains) is generated from the Ruby source by a small
@@ -200,21 +200,23 @@ Suggestions, except the first two, which matter for what comes later.
 - The route finder must be exact. `lib/router.rb` is a working reference: turn on `exact:` to
   search everything.
 
-```go
-package sim
+```rust
+// crate sim
 
-type Move uint64 // packed; String and ParseMove use the text above
+pub struct Move(u64); // packed; Display and Move::parse use the text above
 
-func New(setup Setup) State
-func (s *State) Legal(buf []Move) []Move // appends to buf, allocates nothing
-func (s *State) Apply(m Move)            // m must be legal
-func (s *State) Over() bool
-func (s *State) Worth(player int) int
-func (s *State) Text() string            // the state text, for tests
-func (s *State) BestRun(corp int) (revenue int, routes Routes)
+impl State {
+    pub fn new(setup: &Setup) -> State;
+    pub fn legal(&self, buf: &mut Vec<Move>); // appends to buf, allocates nothing once it has room
+    pub fn apply(&mut self, m: Move);         // m must be legal
+    pub fn over(&self) -> bool;
+    pub fn worth(&self, player: usize) -> i32;
+    pub fn text(&self) -> String;             // the state text, for tests
+    pub fn best_run(&self, corp: usize) -> (i32, Routes);
+}
 ```
 
-`Legal` returns ranged moves as one entry with a low and high. `Apply` takes one with the
+`legal` returns ranged moves as one entry with a low and high. `apply` takes one with the
 amount filled in.
 
 ## Order of work

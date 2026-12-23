@@ -4,16 +4,16 @@ A lab for the board game 1894: replay finished games, play from any position, co
 and train bots. The aim is a strong sparring partner. `README.md` covers the tools and the
 road map.
 
-**Current step:** a fast simulator in Go. Read `docs/01-simulator.md` before writing any code.
+**Current step:** a fast simulator in Rust. Read `docs/01-simulator.md` before writing any code.
 Work on that step only.
 
 ## Commands
 
     ./setup.sh                  # fetch the engine at the pinned commit, run a short self-test
     ruby bin/check              # full Ruby self-test, about a minute
-    go test ./...               # the simulator against the traces (once it exists)
+    cargo test --release        # the simulator against the traces (once it exists)
     bin/oracle show FILE GAME N # the engine's full view of one position
-    bin/oracle check FILE       # replay traces written by the Go code
+    bin/oracle check FILE       # replay traces written by the Rust code
 
 ## Layout
 
@@ -21,7 +21,7 @@ Work on that step only.
   it.** It is the authority on the rules. Its own `CLAUDE.md` and `AGENTS.md` are for people
   working on the website and do not apply here.
 - `lib/`, `bin/`: the Ruby tools. `lib/oracle.rb` defines the text both sides must produce.
-- `sim/`: the Go simulator.
+- `sim/`: the Rust simulator, a crate in the workspace at the root.
 - `traces/`: reference games. Rebuild them only when `lib/oracle.rb` changes.
 - `games/278947.json`: a real three-player game, a useful source of realistic positions.
 
@@ -42,7 +42,9 @@ Work on that step only.
 
 ## Style
 
-- Go: standard library only unless there is a strong reason. `gofmt` and `go vet` clean.
-  Plain functions over a flat `State`. No interfaces until there are two implementations.
+- Rust: standard library only in the `sim` library unless there is a strong reason. Tests,
+  examples and benchmarks may use dev-dependencies (gzip, SHA-256). `cargo fmt` and
+  `cargo clippy` clean. Plain functions over a flat `Copy` `State`. No traits until there
+  are two implementations.
 - Ruby: no gems, so `setup.sh` stays the only install step.
 - Comments say why. Names use the game's words: par, float, treasury, market, token.

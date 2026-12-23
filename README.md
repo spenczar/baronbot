@@ -59,7 +59,7 @@ the site's Tools tab gives JSON that works with no import.
 | `lib/runner.rb` | Plays games to the end, many at once |
 | `lib/learner.rb` | Tunes the weights by self-play |
 | `lib/commands.rb` | The text commands |
-| `lib/oracle.rb`, `explorer.rb`, `trace.rb` | Reference positions, legal moves and traces for testing the Go simulator |
+| `lib/oracle.rb`, `explorer.rb`, `trace.rb` | Reference positions, legal moves and traces for testing the Rust simulator |
 
 The learner makes random variations of the current best weights. Each variation plays
 against copies of the current best on the same deals. It averages the top few and keeps
@@ -78,7 +78,7 @@ the result only if it wins again on fresh deals.
 
 ## Where it goes next
 
-1. **A fast simulator in Go**, tested against the engine move by move. Spec:
+1. **A fast simulator in Rust**, tested against the engine move by move. Spec:
    `docs/01-simulator.md`. About 70% of a bot game goes on routes and legal tiles, and copying
    a position takes 0.3 s, so nothing further is practical until this is done.
 2. **A fair test.** Frozen bots, the same deals from every seat, and enough games: about 2,200
@@ -89,4 +89,4 @@ the result only if it wins again on fresh deals.
    used to guide the search.
 
 `bin/oracle` is the reference side of step 1. It writes games as moves plus a fingerprint of
-every position, and replays traces the Go code writes.
+every position, and replays traces the Rust code writes.
