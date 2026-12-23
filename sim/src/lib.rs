@@ -17,6 +17,7 @@ mod track;
 
 pub use moves::{Kind, Move};
 pub use operating::Ent;
+pub use router::Routes;
 pub use state::*;
 
 impl State {

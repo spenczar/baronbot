@@ -5,13 +5,67 @@
 //! hexsides it crosses. A route grows from one of the company's tokens in both directions,
 //! and no two chains of a route, or routes of a run, may share a hexside.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hash, Hasher};
+
 use crate::data::*;
 use crate::map::{self, CITY, OFFBOARD, TOWN};
 use crate::state::*;
 
 /// A set of hexsides.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 struct Sides([u64; 8]);
+
+impl Hash for Sides {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        for &x in &self.0 {
+            h.write_u64(x);
+        }
+    }
+}
+
+/// A quick hash for sets of hexsides. The standard one guards against keys chosen to
+/// collide, which nothing here needs, and it was a tenth of a bot's time.
+#[derive(Default)]
+struct SidesHasher(u64);
+
+impl Hasher for SidesHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut b = [0u8; 8];
+            b[..chunk.len()].copy_from_slice(chunk);
+            self.write_u64(u64::from_le_bytes(b));
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+type SidesMap = HashMap<Sides, u32, BuildHasherDefault<SidesHasher>>;
+
+/// A set of node indexes.
+#[derive(Clone)]
+struct Nodes(Vec<u64>);
+
+impl Nodes {
+    fn new(n: usize) -> Nodes {
+        Nodes(vec![0; n.div_ceil(64)])
+    }
+    fn has(&self, i: usize) -> bool {
+        self.0[i / 64] & (1 << (i % 64)) != 0
+    }
+    fn add(&mut self, i: usize) {
+        self.0[i / 64] |= 1 << (i % 64);
+    }
+    fn remove(&mut self, i: usize) {
+        self.0[i / 64] &= !(1 << (i % 64));
+    }
+}
 
 impl Sides {
     fn bit(id: usize) -> Sides {
@@ -271,8 +325,26 @@ impl<'a> Router<'a> {
             || (n.slots > 0 && n.ntokens >= n.slots && !n.tokens[..n.ntokens].contains(&(c as u8)))
     }
 
-    /// Router#routes: the best revenue for each set of hexsides one train could use.
-    fn routes(&self, c: usize, limit: (u8, u8)) -> Vec<(Sides, u32)> {
+    /// Router#routes: the best revenue for each set of hexsides one train could use, best
+    /// first. `results` is scratch space, kept between calls to save allocating it.
+    fn routes(&self, c: usize, limit: (u8, u8), results: &mut SidesMap) -> Vec<(Sides, u32)> {
+        results.clear();
+        self.grow_all(c, limit, Some(results));
+        let mut list: Vec<(Sides, u32)> = Vec::with_capacity(results.len());
+        list.extend(results.drain());
+        // only the best total over these lists is ever used, which their order cannot change
+        list.sort_unstable_by_key(|x| Reverse(x.1));
+        list
+    }
+
+    /// The best revenue one train could earn: `routes(..)[0]` without keeping the routes.
+    fn best_route(&self, c: usize, limit: (u8, u8)) -> u32 {
+        self.grow_all(c, limit, None)
+    }
+
+    /// Grows every route from every token of the company, recording each set of hexsides in
+    /// `results` if given, and returns the best revenue.
+    fn grow_all(&self, c: usize, limit: (u8, u8), mut results: Option<&mut SidesMap>) -> u32 {
         let k = &self.s.corps[c];
         let ferry = k.ferry;
         let bonus = {
@@ -288,8 +360,12 @@ impl<'a> Router<'a> {
         let paris: Vec<usize> = (0..self.nodes.len())
             .filter(|&i| self.nodes[i].hex as u8 == PARIS_HEX)
             .collect();
-        let mut results: std::collections::HashMap<Sides, u32> = std::collections::HashMap::new();
-        for (ti, &token) in tokens.iter().enumerate() {
+        // routes from earlier tokens have already been found from those tokens
+        let mut banned = Nodes::new(self.nodes.len());
+        let mut best = 0;
+        for &token in &tokens {
+            let mut seen = Nodes::new(self.nodes.len());
+            seen.add(token);
             let mut g = Grow {
                 r: self,
                 c,
@@ -297,18 +373,21 @@ impl<'a> Router<'a> {
                 ferry,
                 bonus,
                 token,
-                banned: &tokens[..ti],
+                banned: &banned,
                 paris: &paris,
                 front: Vec::new(),
                 back: Vec::new(),
-                seen: vec![token],
-                results: &mut results,
+                seen,
+                nseen: 1,
+                ids: Vec::new(),
+                results: results.as_deref_mut(),
+                best,
             };
             g.grow(Sides::default(), false);
+            best = g.best;
+            banned.add(token);
         }
-        let mut list: Vec<(Sides, u32)> = results.into_iter().collect();
-        list.sort_by_key(|x| std::cmp::Reverse(x.1));
-        list
+        best
     }
 }
 
@@ -319,28 +398,38 @@ struct Grow<'r, 'a> {
     ferry: bool,
     bonus: bool,
     token: usize,
-    banned: &'r [usize],
+    banned: &'r Nodes,
     paris: &'r [usize],
     front: Vec<usize>,
     back: Vec<usize>,
-    seen: Vec<usize>,
-    results: &'r mut std::collections::HashMap<Sides, u32>,
+    seen: Nodes,
+    nseen: usize,
+    /// the route being scored, kept to save allocating one per step
+    ids: Vec<usize>,
+    results: Option<&'r mut SidesMap>,
+    best: u32,
 }
 
 impl Grow<'_, '_> {
     fn grow(&mut self, mask: Sides, second: bool) {
-        let size = self.seen.len();
+        let size = self.nseen;
         if size > 1 {
-            let mut ids: Vec<usize> = self.front.iter().rev().copied().collect();
+            let mut ids = std::mem::take(&mut self.ids);
+            ids.clear();
+            ids.extend(self.front.iter().rev());
             ids.push(self.token);
             ids.extend_from_slice(&self.back);
             if self.r.fits(&ids, self.limit) {
                 let rev = self.r.value(&ids, self.bonus);
-                let e = self.results.entry(mask).or_insert(0);
-                if *e < rev {
-                    *e = rev;
+                self.best = self.best.max(rev);
+                if let Some(results) = self.results.as_deref_mut() {
+                    let e = results.entry(mask).or_insert(0);
+                    if *e < rev {
+                        *e = rev;
+                    }
                 }
             }
+            self.ids = ids;
         }
         if size >= self.limit.0 as usize {
             return;
@@ -356,17 +445,18 @@ impl Grow<'_, '_> {
             }
             for ch in &self.r.chains[tip] {
                 let nxt = ch.to;
-                if ch.mask.meets(&mask) || self.seen.contains(&nxt) || self.banned.contains(&nxt) {
+                if ch.mask.meets(&mask) || self.seen.has(nxt) || self.banned.has(nxt) {
                     continue;
                 }
                 let h = self.r.nodes[nxt].hex as u8;
                 if h == LONDON_HEX && !self.ferry {
                     continue;
                 }
-                if h == PARIS_HEX && self.paris.iter().any(|x| self.seen.contains(x)) {
+                if h == PARIS_HEX && self.paris.iter().any(|&x| self.seen.has(x)) {
                     continue;
                 }
-                self.seen.push(nxt);
+                self.seen.add(nxt);
+                self.nseen += 1;
                 if is_front {
                     self.front.push(nxt);
                     self.grow(mask.or(&ch.mask), false);
@@ -376,7 +466,8 @@ impl Grow<'_, '_> {
                     self.grow(mask.or(&ch.mask), true);
                     self.back.pop();
                 }
-                self.seen.pop();
+                self.seen.remove(nxt);
+                self.nseen -= 1;
             }
         }
     }
@@ -396,13 +487,57 @@ impl State {
     /// The most a company could earn on the map as it stands with trains of these kinds,
     /// whether or not it owns them. Bots use it to judge trains not yet bought.
     pub fn revenue_with(&self, c: usize, kinds: &[u8]) -> u32 {
-        let mut trains: Vec<(u8, u8)> = kinds.iter().map(|&t| TRAIN_STOPS[t as usize]).collect();
-        if trains.is_empty() {
+        Routes::new(self).revenue(c, kinds)
+    }
+}
+
+/// One map's routes, for asking several questions about the same map: each company's
+/// routes for each kind of train are found once, the first time they are needed.
+pub struct Routes<'a> {
+    r: Router<'a>,
+    /// by company and train kind
+    lists: Vec<Option<Vec<(Sides, u32)>>>,
+    /// a train's best run alone, by company and train kind
+    best: Vec<Option<u32>>,
+    scratch: SidesMap,
+}
+
+impl<'a> Routes<'a> {
+    pub fn new(s: &'a State) -> Routes<'a> {
+        Routes {
+            r: Router::new(s),
+            lists: vec![None; NCORPS * NTRAINS],
+            best: vec![None; NCORPS * NTRAINS],
+            scratch: SidesMap::default(),
+        }
+    }
+
+    /// `State::revenue_with` on this map.
+    pub fn revenue(&mut self, c: usize, kinds: &[u8]) -> u32 {
+        if kinds.is_empty() {
             return 0;
         }
-        trains.sort_by_key(|x| std::cmp::Reverse(x.0));
-        let r = Router::new(self);
-        let lists: Vec<Vec<(Sides, u32)>> = trains.iter().map(|&l| r.routes(c, l)).collect();
+        if let [t] = kinds {
+            // one train needs no record of which hexsides its routes use
+            let i = c * NTRAINS + *t as usize;
+            if let Some(list) = &self.lists[i] {
+                return list.first().map_or(0, |x| x.1);
+            }
+            let r = &self.r;
+            return *self.best[i].get_or_insert_with(|| r.best_route(c, TRAIN_STOPS[*t as usize]));
+        }
+        let mut sorted = kinds.to_vec();
+        sorted.sort_by_key(|&t| Reverse(TRAIN_STOPS[t as usize].0));
+        for &t in &sorted {
+            let i = c * NTRAINS + t as usize;
+            if self.lists[i].is_none() {
+                self.lists[i] = Some(self.r.routes(c, TRAIN_STOPS[t as usize], &mut self.scratch));
+            }
+        }
+        let lists: Vec<&[(Sides, u32)]> = sorted
+            .iter()
+            .map(|&t| self.lists[c * NTRAINS + t as usize].as_deref().unwrap())
+            .collect();
         if lists.len() == 1 {
             return lists[0].first().map_or(0, |x| x.1);
         }
@@ -415,7 +550,7 @@ impl State {
 
 /// Router#best's search over one route per train, with no shared hexsides.
 fn pick(
-    lists: &[Vec<(Sides, u32)>],
+    lists: &[&[(Sides, u32)]],
     tops: &[u32],
     i: usize,
     used: Sides,
@@ -429,7 +564,7 @@ fn pick(
         return;
     }
     let rest: u32 = tops[i + 1..].iter().sum();
-    for &(mask, rev) in &lists[i] {
+    for &(mask, rev) in lists[i] {
         if total + rev + rest <= *best {
             break;
         }
