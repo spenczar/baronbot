@@ -1,6 +1,6 @@
-//! Our view of one trace position, diffed against bin/oracle show.
+//! Our view of one trace position: the state text and the legal moves.
 //!     cargo run --release --example show -- traces/random.txt.gz random-17 240
-//! With no position, replays the game and explains its first mismatch.
+//! With no position, replays the game and explains its first mismatch with the trace.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -23,22 +23,12 @@ fn main() {
         Some(n) => {
             let at: usize = n.parse().unwrap();
             let (state, legal) = common::ours_at(g, at);
-            print!("# ours\n{state}# legal\n{legal}");
-            if let Some((ts, tl)) = common::oracle_at(&file, game, at) {
-                print!(
-                    "# state diff (- ours, + engine)\n{}",
-                    common::diff(&state, &ts)
-                );
-                print!(
-                    "# legal diff (- ours, + engine)\n{}",
-                    common::diff(&legal, &tl)
-                );
-            }
+            print!("# state\n{state}# legal\n{legal}");
             println!("# next move {}", g.rows[at].mv);
         }
         None => match common::replay(g) {
             Ok(n) => println!("{game}: all {n} positions match"),
-            Err(m) => print!("{}", common::explain(&file, g, &m)),
+            Err(m) => print!("{}", common::explain(g, &m)),
         },
     }
 }

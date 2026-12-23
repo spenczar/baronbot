@@ -1,8 +1,8 @@
-//! Plays games with random moves and writes them as traces, for `bin/oracle check`. The engine
-//! did not pick these moves, so they reach positions its own random games miss.
+//! Plays games with random moves and writes them as traces, which the trace test then
+//! replays. They reach positions the random games in traces/random.txt.gz miss.
 //!     cargo run --release --example selfplay -- --games 1000 --out traces/big-selfplay.txt.gz
 //! Each game borrows a seed and setup from a trace header (`--from`, default
-//! traces/random.txt.gz), because the engine draws the setup from the seed.
+//! traces/random.txt.gz), so that its setups come from the engine's draws.
 
 #[path = "../tests/common/mod.rs"]
 mod common;

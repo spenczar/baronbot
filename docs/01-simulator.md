@@ -8,34 +8,36 @@ enough for look-ahead and training. Nothing else: no bot, no learning, no interf
 Today a bot game takes about 1.4 s, over 70% of it spent finding routes and legal tiles,
 and copying a position takes about 0.3 s. Look-ahead needs both to be far cheaper.
 
-## Done when
+## Status
 
-1. `cargo test --release` replays `traces/recorded.txt.gz` (5 finished games, 3,670 positions)
-   and `traces/random.txt.gz` (120 odd games, 85,008 positions). Every state and every
-   list of legal moves matches.
-2. 10,000 fresh random games match, made with
-   `bin/oracle random --games 10000 --seed 1000000`. That takes about 9 core-hours, so
-   run it on a big machine or overnight, in batches.
-3. 1,000 games played by the Rust code with its own random moves pass `bin/oracle check`.
-   This catches mistakes the first two cannot, because the engine did not pick the moves.
-4. The benchmarks below are run and recorded in `docs/benchmarks.md`.
+Done. The simulator matched the engine on every position of the five recorded games, 120
+and then 10,000 random games, 1,000 games of its own random moves, 1,000 bot games and 56
+human games. The engine, through an oracle in Ruby that turned its positions into the text
+below, was the reference while the simulator was built. The oracle has been retired, and the
+simulator is now the authority on the rules. It departs from the engine only where the
+engine answers from stale caches (`docs/engine-quirks.md`).
 
-A mismatch is never accepted, explained away or skipped. If the engine itself looks wrong,
-write it up in `docs/engine-quirks.md` and match the engine anyway.
+## Traces
 
-## The reference
+The traces are regression tests. They hold a fingerprint of every position, so any change
+to what the simulator does shows up in `cargo test --release`. A mismatch means the
+simulator changed: find the first one and its cause. Never special-case a game, skip a trace
+or loosen a comparison.
 
-The engine in `engine/` (18xx.games at the commit pinned in `setup.sh`) is the authority.
-`lib/oracle.rb` turns its positions into text. **Do not edit `engine/`.** Change
-`lib/oracle.rb` only to fix a proven fault, then rebuild both trace files and say why in
+To change a rule on purpose, change the simulator and rewrite the traces with it:
+
+    cargo run --release -p sim --example retrace -- traces/random.txt.gz /tmp/random.txt.gz
+
+`retrace` replays each game, gives every row the simulator's fingerprints, cuts a game at a
+move that is no longer legal, and reports how many positions changed. Run it on every trace
+file, the ignored `traces/big-*` ones and `sim/tests/games` included, and put the count in
 the commit.
 
-    bin/oracle show traces/random.txt.gz random-17 240    # the full text of one position
-    bin/oracle check mygames.txt                          # replay traces the port wrote
+Finished games from the site become traces with the `import` example
+(`docs/human-games.md`). Every move a player made must be legal in the simulator, and each
+player's final worth must match the site's result.
 
-The oracle has been tested three ways. All 3,665 moves in the five recorded games are on
-its legal lists. Every listed move sampled was accepted by the engine. Unlisted moves the
-engine did accept fell into the kinds listed under "Where the engine is looser".
+    cargo run --release -p sim --example show -- traces/random.txt.gz random-17 240    # one position
 
 ### Trace files
 
@@ -51,13 +53,14 @@ Games are separated by a blank line. Four header lines, then one line per positi
 
 The fields are position number, state fingerprint, legal-move fingerprint, number of legal
 moves, and the move then played. The last line's move is `end`. A game may also stop early
-at `end`, because it reached 3,000 moves or a position the engine cannot leave.
+at `end`, because it reached 3,000 moves, a position with no legal moves, or a move that a
+later change to the rules made illegal.
 
 A fingerprint is the first 16 hex digits of the SHA-256 of the UTF-8 text.
 
-The seed only matters to the Ruby side. The port reads `setup` instead: `major` is the
-French company sold with its major shareholding, `teleport` is SAC or GLG, whichever is in
-the game.
+The seed is the one the engine drew the setup from. The simulator reads `setup` instead:
+`major` is the French company sold with its major shareholding, `teleport` is SAC or GLG,
+whichever is in the game.
 
 ### State text
 
@@ -114,7 +117,8 @@ so **every operating turn also tests the route finder**.
 
 ## Rules that are easy to get wrong
 
-These were checked against the engine source. File names are under `engine/lib/engine/`.
+These were checked against the engine source. File names are under `engine/lib/engine/`,
+which `setup.sh` still fetches.
 The 1894 code is `game/g_1894/`, about 1,900 lines, and it leans on shared code in `step/`,
 `round/`, `share_pool.rb`, `stock_market.rb`, `graph.rb` and `game/base.rb`.
 
@@ -171,7 +175,7 @@ The 1894 code is `game/g_1894/`, about 1,900 lines, and it leans on shared code 
 ## Where the engine is looser than the game
 
 The engine relies on the website not to offer some moves, so it accepts them if asked. The
-oracle treats them as illegal, and the port must too:
+simulator treats them as illegal:
 
 - buying a depot train when already at the train limit
 - laying a tile of a color the phase does not allow yet
@@ -181,7 +185,7 @@ Two positions break the engine and are kept out of the traces:
 
 - A company splits a city that holds its own token, then uses a teleport private before
   choosing a side. The teleport takes the waiting token and the game cannot continue. The
-  oracle offers only the token choice at that point.
+  simulator offers only the token choice at that point.
 - Nord, Ouest or CFOR first operates after both of its home cities have turned brown. One
   token is queued for both cities. The trace stops there.
 
@@ -221,7 +225,8 @@ amount filled in.
 
 ## Order of work
 
-Each stage ends with a test that passes and a commit.
+How the simulator was built, kept as a record. Each stage ended with a test that passed and
+a commit.
 
 1. **Harness.** Read traces, compare text, and on a mismatch print a diff of our state against
    `bin/oracle show`. Write this before any rules.

@@ -1,7 +1,9 @@
-//! Replays the reference traces. Every state and every list of legal moves must match the
-//! engine's. GAME=random-17 limits a run to one game; DIFFS=n explains the first n failures
-//! (default 1) with a diff against bin/oracle show. TRACES=traces/big-1000000.txt.gz,...
-//! replays other trace files too, such as the 10,000 random games.
+//! Replays the traces. Every state and every list of legal moves must match the fingerprints
+//! recorded in them, so any change to what the simulator does shows up here. A deliberate
+//! change to the rules rewrites them with the retrace example (docs/01-simulator.md).
+//! GAME=random-17 limits a run to one game; DIFFS=n explains the first n failures (default
+//! 1). TRACES=traces/big-1000000.txt.gz,... replays other trace files too, such as the
+//! 10,000 random games.
 
 mod common;
 
@@ -23,7 +25,7 @@ fn check(name: &str) {
         .and_then(|x| x.parse().ok())
         .unwrap_or(1);
     for (i, m) in r.failures.iter().take(show) {
-        println!("{}", explain(&file, &games[*i], m));
+        println!("{}", explain(&games[*i], m));
     }
     let mut firsts: Vec<String> = r
         .failures

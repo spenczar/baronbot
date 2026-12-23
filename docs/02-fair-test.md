@@ -23,14 +23,14 @@ testing and measurement, but not for training.
 
 ## Done when
 
-1. Every human game that the pinned engine can replay is a trace, and `cargo test --release`
+1. Every human game that the simulator can replay is a trace, and `cargo test --release`
    passes on all of them.
 2. `fairtest` passes its own checks:
    - A bot against itself scores exactly 1/3 with three players and 1/4 with four.
    - Two copies of a bot that differ only in their random salt are equally strong. Over 20
      seeds, their results scatter about as much as the reported standard error says.
    - The report is identical whatever the number of threads.
-3. The bot plays only legal moves, and 1,000 of its games pass `bin/oracle check`.
+3. The bot plays only legal moves, and 1,000 of its games replay as traces.
 4. A random player wins under 1% of 2,200 games against the finished bot.
 5. Every part of the bot has won a fair test against the bot without it. That means the
    evaluation's parts after the first, plus the whole-turn search measured against a beam
@@ -46,16 +46,15 @@ The games are fetched by hand from the site, one JSON file per game, the same as
 stay out of git, because they hold other players' user names and chat. Commit the list of
 ids, `games/human.txt`, so the set can be fetched again. Use the games three ways.
 
-**Traces.** Convert each game with `bin/oracle recorded` into `traces/human.txt.gz`,
-committed, a few MB, and replay it in `cargo test`. Recorded games are the best test the
-simulator has, because people made every move and the site accepted it. Converting also
-checks the oracle, since it refuses any human move missing from its legal list.
+**Traces.** Convert each game with the `import` example into `traces/human.txt.gz`,
+committed, a few MB, and replay it in `cargo test` (`docs/human-games.md`). Recorded games
+are the best test the simulator has, because people made every move and the site accepted
+it. The importer refuses any human move the simulator does not list as legal, and checks
+each player's final worth against the site's result.
 
-Some old games will not replay on the pinned engine, because the site has changed rules or
-fixed bugs since they were played. Set those aside and list them, with the engine's error,
-in `docs/human-games.md`. This is the only kind of skip allowed: the engine is the
-authority, not the old game. A game that the engine replays but the oracle or simulator
-gets wrong is a fault to fix, as in step 1.
+A game that does not import is a fault to understand before anything else: in the
+simulator, in the importer, or a place where the site's engine and the rules part ways
+(`docs/engine-quirks.md`). List any game left out, and why, in `docs/human-games.md`.
 
 Name players by seat (A, B, C, D) in the traces. The site's user names are not needed.
 
@@ -245,7 +244,7 @@ result in the commit message.
    scoring, statistics and the report. Pass the checks in "Done when" item 2, using random
    players with different salts for the scatter check.
 3. **The bot's frame.** Add candidates, amounts, the whole-turn beam, the worth-only
-   evaluation and the `why` tool. Run 1,000 games through `bin/oracle check`.
+   evaluation and the `why` tool. Write 1,000 bot games as traces with `botgames`.
 4. **The parts**, one at a time. Each gets its own fair test against the bot without it,
    recorded in `docs/fair-tests.md`, and its own commit. Once all the parts are in, test the
    beam against a beam of 1, and pick the width the fair test supports.

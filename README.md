@@ -1,8 +1,9 @@
 # 1894 lab
 
 Play 1894 a turn at a time from any point in a finished game, compare plans, and train
-bots by self-play. The rules come from the open-source 18xx.games engine, so every move
-is checked by the same code that runs the site.
+bots by self-play. The Ruby tools below run on the open-source 18xx.games engine, the code
+that runs the site. The bots run on a Rust simulator that was built to match that engine
+move for move.
 
 ## Set up
 
@@ -59,7 +60,6 @@ the site's Tools tab gives JSON that works with no import.
 | `lib/runner.rb` | Plays games to the end, many at once |
 | `lib/learner.rb` | Tunes the weights by self-play |
 | `lib/commands.rb` | The text commands |
-| `lib/oracle.rb`, `explorer.rb`, `trace.rb` | Reference positions, legal moves and traces for testing the Rust simulator |
 
 The learner makes random variations of the current best weights. Each variation plays
 against copies of the current best on the same deals. It averages the top few and keeps
@@ -81,7 +81,8 @@ the result only if it wins again on fresh deals.
 1. **A fast simulator in Rust**, tested against the engine move by move. Spec:
    `docs/01-simulator.md`. About 70% of a bot game goes on routes and legal tiles, and copying
    a position takes 0.3 s, so nothing further is practical until this is done. Done: it
-   matches the engine on every position of 11,125 games.
+   matched the engine on every position of more than 12,000 games, and is now the authority
+   on the rules. It leaves out the engine's stale caches (`docs/engine-quirks.md`).
 2. **A fair test.** Frozen bots, the same deals from every seat, and enough games: about 2,200
    to spot a two-point gain in win rate. Spec: `docs/02-fair-test.md`.
 3. **Look-ahead** for shares, trains and dividends, with the present bot suggesting tiles.
@@ -89,5 +90,5 @@ the result only if it wins again on fresh deals.
 5. **A learned model** of each player's chance of winning, trained on look-ahead games and
    hundreds of human games, and used to guide the search.
 
-`bin/oracle` is the reference side of step 1. It writes games as moves plus a fingerprint of
-every position, and replays traces the Rust code writes.
+Finished games from the site become simulator traces with
+`cargo run --release -p sim --example import` (`docs/human-games.md`).

@@ -1,10 +1,7 @@
-//! A trace game cut at a position and continued with chosen moves, for asking the engine
-//! about a line the trace never played:
+//! A trace game cut at a position and continued with chosen moves, for pinning a position
+//! the traces never reach in a rule test (sim/tests/games):
 //!     cargo run --release -p sim --example extend -- FILE GAME N OUT 'pass' 'token E10 1'
-//!     bin/oracle check OUT
-//! Rows carry the simulator's fingerprints, so `bin/oracle check` reports the first place
-//! the engine sees it differently. If the simulator cannot apply a move, the trace ends
-//! with that move, and the engine still plays it.
+//! If the simulator cannot apply a move, the trace ends with that move.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
