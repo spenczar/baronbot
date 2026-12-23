@@ -185,7 +185,7 @@ pub struct State {
     // auction
     /// privates still for sale, as a bit set
     pub for_sale: u16,
-    pub bids: [[u16; MAX_PLAYERS]; NCOMPANIES],
+    pub bids: [[u32; MAX_PLAYERS]; NCOMPANIES],
     pub auctioning: u8,
     /// major shareholdings bought, waiting for their buyer to set a par price
     pub pending_par: [u8; 2],
@@ -439,6 +439,13 @@ impl State {
 
     pub fn over(&self) -> bool {
         self.finished
+    }
+
+    /// Game::Base#process_action: a round that finishes in turn 100 or later ends the game
+    /// unfinished (:dnf) instead of starting the next round. Only very passive play gets
+    /// there.
+    pub fn out_of_turns(&self) -> bool {
+        self.turn >= 100
     }
 
     // ---- shares ------------------------------------------------------------

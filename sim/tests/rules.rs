@@ -102,3 +102,27 @@ fn a_company_without_trains_still_withholds() {
     assert_eq!(a.ntrains, 0);
     assert_eq!((b.row, b.col), (a.row, a.col - 1));
 }
+
+/// Game::Base#process_action (engine/lib/engine/game/base.rb): when a round finishes in turn
+/// 100 or later, the game ends unfinished instead of starting the next round. Bots that
+/// mostly pass reach it; here SR100 ends and no operating round follows.
+#[test]
+fn a_round_finished_in_turn_100_ends_the_game() {
+    let file = "sim/tests/games/bot-1-546.txt.gz";
+    let before = position(file, "bot-1-546", 2015);
+    assert_eq!(before.label(), "SR100");
+    assert!(!before.over());
+    let after = position(file, "bot-1-546", 2016);
+    assert!(after.over());
+    assert!(legal(&after).is_empty());
+}
+
+/// Once LRC is sold, a round of passes in the auction pays the privates again
+/// (Step::WaterfallAuction#all_passed!, engine/lib/engine/step/waterfall_auction.rb), so cash has no ceiling
+/// and neither do bids. After 2,791 moves the bids run past 32,767.
+#[test]
+fn bids_follow_cash_past_32767() {
+    let s = position("sim/tests/games/bot-1-275.txt.gz", "bot-1-275", 2791);
+    let moves = legal(&s);
+    assert!(moves.iter().any(|m| m == "bid BMS 330..32795"), "{moves:?}");
+}

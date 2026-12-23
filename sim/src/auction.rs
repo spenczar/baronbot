@@ -149,7 +149,7 @@ impl State {
             }
             Kind::Bid => {
                 let co = m.a() as usize;
-                let price = m.lo() as u16;
+                let price = m.lo();
                 self.players[e].passed = false;
                 if self.live_auction().is_some() {
                     self.bids[co][e] = price;

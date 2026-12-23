@@ -73,7 +73,7 @@ impl State {
                 .collect();
             cos.sort_by_key(|&co| COMPANY_NAMES[co]);
             for co in cos {
-                let mut b: Vec<(u16, usize)> = (0..self.n())
+                let mut b: Vec<(u32, usize)> = (0..self.n())
                     .filter(|&p| self.bids[co][p] > 0)
                     .map(|p| (self.bids[co][p], p))
                     .collect();

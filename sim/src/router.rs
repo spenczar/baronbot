@@ -386,10 +386,17 @@ impl State {
     /// Router#best in exact mode, summed: the most the company's unrun trains can earn.
     pub fn best_revenue(&self, c: usize) -> u32 {
         let k = &self.corps[c];
-        let mut trains: Vec<(u8, u8)> = (0..k.ntrains as usize)
+        let kinds: Vec<u8> = (0..k.ntrains as usize)
             .filter(|&i| k.ran & (1 << i) == 0)
-            .map(|i| TRAIN_STOPS[k.trains[i] as usize])
+            .map(|i| k.trains[i])
             .collect();
+        self.revenue_with(c, &kinds)
+    }
+
+    /// The most a company could earn on the map as it stands with trains of these kinds,
+    /// whether or not it owns them. Bots use it to judge trains not yet bought.
+    pub fn revenue_with(&self, c: usize, kinds: &[u8]) -> u32 {
+        let mut trains: Vec<(u8, u8)> = kinds.iter().map(|&t| TRAIN_STOPS[t as usize]).collect();
         if trains.is_empty() {
             return 0;
         }

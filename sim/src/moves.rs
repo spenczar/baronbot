@@ -56,12 +56,18 @@ const KINDS: [Kind; 21] = [
 ];
 
 /// A move. Bits: kind 0-4, by 5-8 (the private acting for the company, or 15), a 9-16,
-/// b 17-24, c 25-32, amount or low end 33-47, high end 48-62, ranged 63. A ranged move is a
+/// b 17-24, then either c 25-32 or an amount: the amount or low end 25-43, the high end
+/// 44-62, ranged 63. Only a lay uses c, and a lay has no amount. A ranged move is a
 /// legal-list entry covering every amount from low to high; `apply` takes one amount.
+///
+/// Amounts get 19 bits because cash has no ceiling: once LRC is sold, every round of
+/// passes in the auction pays the privates again, and bids follow the cash up.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Move(pub u64);
 
-const ARGS: u64 = (1 << 33) - 1;
+/// kind, by, a and b: everything but c or the amount
+const ARGS: u64 = (1 << 25) - 1;
+const AMOUNT: u32 = 1 << 19;
 const NOBODY: u64 = 15;
 
 impl Move {
@@ -76,12 +82,15 @@ impl Move {
         Move(self.0 & !(NOBODY << 5) | (company as u64 & NOBODY) << 5)
     }
     pub fn amount(self, n: u32) -> Move {
-        debug_assert!(n < 1 << 15);
-        Move(self.0 & ARGS | (n as u64) << 33 | (n as u64) << 48)
+        assert!(n < AMOUNT, "amount {n} does not fit in a move");
+        Move(self.0 & ARGS | (n as u64) << 25 | (n as u64) << 44)
     }
     pub fn range(self, lo: u32, hi: u32) -> Move {
-        debug_assert!(lo < 1 << 15 && hi < 1 << 15);
-        Move(self.0 & ARGS | (lo as u64) << 33 | (hi as u64) << 48 | 1 << 63)
+        assert!(
+            lo < AMOUNT && hi < AMOUNT,
+            "amounts {lo}..{hi} do not fit in a move"
+        );
+        Move(self.0 & ARGS | (lo as u64) << 25 | (hi as u64) << 44 | 1 << 63)
     }
     pub fn kind(self) -> Kind {
         KINDS[(self.0 & 31) as usize]
@@ -103,10 +112,10 @@ impl Move {
         (self.0 >> 25) as u8
     }
     pub fn lo(self) -> u32 {
-        ((self.0 >> 33) & 0x7fff) as u32
+        ((self.0 >> 25) as u32) & (AMOUNT - 1)
     }
     pub fn hi(self) -> u32 {
-        ((self.0 >> 48) & 0x7fff) as u32
+        ((self.0 >> 44) as u32) & (AMOUNT - 1)
     }
     pub fn ranged(self) -> bool {
         self.0 >> 63 != 0

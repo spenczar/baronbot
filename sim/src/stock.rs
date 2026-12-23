@@ -99,7 +99,7 @@ impl State {
                 self.move_up(c);
             }
         }
-        if self.max_reached {
+        if self.max_reached || self.out_of_turns() {
             self.finished = true;
             return;
         }

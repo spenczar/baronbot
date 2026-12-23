@@ -121,7 +121,9 @@ impl State {
             return;
         }
         let last_in_set = self.round_num >= self.ors;
-        if self.final_turn != 0 && last_in_set && self.turn == self.final_turn {
+        if self.final_turn != 0 && last_in_set && self.turn == self.final_turn
+            || self.out_of_turns()
+        {
             self.finished = true;
             return;
         }
