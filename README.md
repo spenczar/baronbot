@@ -80,9 +80,10 @@ the result only if it wins again on fresh deals.
 
 1. **A fast simulator in Rust**, tested against the engine move by move. Spec:
    `docs/01-simulator.md`. About 70% of a bot game goes on routes and legal tiles, and copying
-   a position takes 0.3 s, so nothing further is practical until this is done.
+   a position takes 0.3 s, so nothing further is practical until this is done. Done: it
+   matches the engine on every position of 11,125 games.
 2. **A fair test.** Frozen bots, the same deals from every seat, and enough games: about 2,200
-   to spot a two-point gain in win rate.
+   to spot a two-point gain in win rate. Spec: `docs/02-fair-test.md`.
 3. **Look-ahead** for shares, trains and dividends, with the present bot suggesting tiles.
 4. **Track plans** that span several turns.
 5. **A learned model** of each player's chance of winning, trained on look-ahead games and
