@@ -1,0 +1,424 @@
+//! How games go, trace against trace: length, pace, trains, revenue, pars and holdings. Made
+//! to set the bot's games beside people's, on the same deals:
+//!     cargo run --release -p bot --example botgames -- --from traces/human.txt.gz \
+//!         --games 187 --seats base --out /tmp/bots.txt.gz
+//!     target/release/stats traces/human.txt.gz /tmp/bots.txt.gz
+//! Each column is one trace. Games ended by agreement count only toward the rounds they
+//! reached; length, endings and wins count finished games.
+
+use std::path::Path;
+
+use bot::starts::read_trace;
+use sim::data::{PHASE_NAMES, TRAIN_NAMES};
+use sim::{Kind, MAX_PLAYERS, Move, NCORPS, NTRAINS, Round, State};
+
+/// Rounds shown in the round-by-round tables.
+const ROUNDS: usize = 24;
+
+#[derive(Default)]
+struct Game {
+    players: usize,
+    finished: bool,
+    moves: usize,
+    srs: usize,
+    ors: usize,
+    /// 0 last set, 1 bankruptcy, 2 a price at 450
+    end: usize,
+    end_phase: usize,
+    /// each seat's share of the win
+    wins: [f64; MAX_PLAYERS],
+    final_worth: f64,
+    /// the operating round, counted from the first, in which each phase began
+    phase_at: [Option<usize>; 7],
+    depot: [usize; NTRAINS],
+    rusted: usize,
+    trades: usize,
+    upgrades: usize,
+    discards: usize,
+    /// total run revenue in each operating round
+    revenue: Vec<f64>,
+    runs: usize,
+    pays: usize,
+    holds: usize,
+    /// price, and whether it came with a major's shareholding in the auction
+    pars: Vec<(u32, bool)>,
+    /// stock round of each par outside the auction
+    par_sr: Vec<usize>,
+    /// at the start of each stock round: shares and cash per player, companies floated
+    sr_shares: Vec<f64>,
+    sr_cash: Vec<f64>,
+    sr_floated: Vec<f64>,
+    /// shares bought and sold in each stock round
+    sr_bought: Vec<f64>,
+    sr_sold: Vec<f64>,
+    lays: usize,
+    tokens: usize,
+}
+
+/// The finished games of a set.
+fn fin(g: &[Game]) -> Vec<&Game> {
+    g.iter().filter(|x| x.finished).collect()
+}
+
+fn trains_held(s: &State) -> usize {
+    (0..NCORPS).map(|c| s.corps[c].ntrains as usize).sum()
+}
+
+fn study(g: &bot::starts::TraceGame) -> Game {
+    let mut s = State::new(&g.setup);
+    let n = s.n();
+    let mut out = Game {
+        players: n,
+        moves: g.moves.len(),
+        ..Game::default()
+    };
+    let mut label = String::new();
+    let mut phase = s.phase as usize;
+    for text in &g.moves {
+        let now = s.label();
+        if now != label {
+            if s.round == Round::Stock {
+                out.srs += 1;
+                let shares: usize = (0..n)
+                    .map(|p| {
+                        (0..NCORPS)
+                            .map(|c| s.num_shares(p, c) as usize)
+                            .sum::<usize>()
+                    })
+                    .sum();
+                let cash: i64 = (0..n).map(|p| s.players[p].cash as i64).sum();
+                out.sr_shares.push(shares as f64 / n as f64);
+                out.sr_cash.push(cash as f64 / n as f64);
+                out.sr_floated
+                    .push((0..NCORPS).filter(|&c| s.corps[c].floated).count() as f64);
+                out.sr_bought.push(0.0);
+                out.sr_sold.push(0.0);
+            } else if s.round == Round::Operating {
+                out.ors += 1;
+                out.revenue.push(0.0);
+            }
+            label = now;
+        }
+        let m = Move::parse(text).expect("a move the trace played");
+        let before = trains_held(&s);
+        let stock = s.depot;
+        let round = s.round;
+        s.apply(m);
+        let after = trains_held(&s);
+        match m.kind() {
+            Kind::Run => {
+                out.runs += 1;
+                if let Some(r) = out.revenue.last_mut() {
+                    *r += m.lo() as f64;
+                }
+            }
+            Kind::Pay => out.pays += 1,
+            Kind::Hold => out.holds += 1,
+            Kind::Par => {
+                out.pars.push((m.lo(), round == Round::Auction));
+                if round == Round::Stock {
+                    out.par_sr.push(out.srs);
+                }
+                if let Some(b) = out.sr_bought.last_mut() {
+                    *b += 2.0;
+                }
+            }
+            Kind::BuyIpo | Kind::BuyMarket => {
+                if let Some(b) = out.sr_bought.last_mut() {
+                    *b += 1.0;
+                }
+            }
+            Kind::Sell => {
+                if let Some(x) = out.sr_sold.last_mut() {
+                    *x += m.b() as f64;
+                }
+            }
+            Kind::TrainDepot => {
+                // the train bought is the one gone from the depot; D trains are unlimited,
+                // so the depot keeps no count of them
+                let k = (0..NTRAINS)
+                    .find(|&k| s.depot[k] < stock[k])
+                    .unwrap_or(NTRAINS - 1);
+                out.depot[k] += 1;
+                out.rusted += (before + 1).saturating_sub(after);
+            }
+            Kind::TrainFrom => out.trades += 1,
+            Kind::Trade => {
+                out.upgrades += 1;
+                out.rusted += before.saturating_sub(after);
+            }
+            Kind::Discard => out.discards += 1,
+            Kind::Lay => out.lays += 1,
+            Kind::Token => out.tokens += 1,
+            _ => {}
+        }
+        while phase < s.phase as usize {
+            phase += 1;
+            out.phase_at[phase] = Some(out.ors);
+        }
+    }
+    out.finished = s.over();
+    out.end_phase = s.phase as usize;
+    if out.finished {
+        out.end = if s.max_reached {
+            2
+        } else if s.players[..n].iter().any(|p| p.bankrupt) {
+            1
+        } else {
+            0
+        };
+        let worth: Vec<i32> = (0..n).map(|p| s.worth(p)).collect();
+        let best = *worth.iter().max().unwrap();
+        let tied = worth.iter().filter(|&&w| w == best).count() as f64;
+        for p in 0..n {
+            if worth[p] == best {
+                out.wins[p] = 1.0 / tied;
+            }
+        }
+        out.final_worth = worth.iter().map(|&w| w as f64).sum::<f64>() / n as f64;
+    }
+    out
+}
+
+/// Mean of the values present, and how many there were.
+fn mean(xs: impl Iterator<Item = f64>) -> (f64, usize) {
+    let (mut sum, mut k) = (0.0, 0);
+    for x in xs {
+        sum += x;
+        k += 1;
+    }
+    (if k == 0 { 0.0 } else { sum / k as f64 }, k)
+}
+
+struct Table {
+    names: Vec<String>,
+}
+
+impl Table {
+    fn head(&self, title: &str) {
+        print!("\n{title:<34}");
+        for n in &self.names {
+            print!("{n:>16}");
+        }
+        println!();
+    }
+
+    fn row(&self, label: &str, cells: &[String]) {
+        print!("{label:<34}");
+        for c in cells {
+            print!("{c:>16}");
+        }
+        println!();
+    }
+}
+
+fn num(x: f64) -> String {
+    if x.abs() >= 100.0 {
+        format!("{x:.0}")
+    } else {
+        format!("{x:.1}")
+    }
+}
+
+fn pct(x: f64) -> String {
+    format!("{:.0}%", 100.0 * x)
+}
+
+fn main() {
+    let paths: Vec<String> = std::env::args().skip(1).collect();
+    if paths.is_empty() {
+        eprintln!("usage: stats TRACE...");
+        std::process::exit(2);
+    }
+    let sets: Vec<Vec<Game>> = paths
+        .iter()
+        .map(|p| {
+            read_trace(Path::new(p))
+                .unwrap_or_else(|e| panic!("{e}"))
+                .iter()
+                .map(study)
+                .collect()
+        })
+        .collect();
+    let t = Table {
+        names: paths
+            .iter()
+            .map(|p| {
+                let name = Path::new(p).file_name().unwrap().to_string_lossy();
+                name.trim_end_matches(".gz")
+                    .trim_end_matches(".txt")
+                    .to_string()
+            })
+            .collect(),
+    };
+    let each =
+        |f: &dyn Fn(&[Game]) -> String| -> Vec<String> { sets.iter().map(|g| f(g)).collect() };
+
+    t.head("Games");
+    t.row("games", &each(&|g| g.len().to_string()));
+    t.row("finished", &each(&|g| fin(g).len().to_string()));
+    for np in [3, 4] {
+        t.row(
+            &format!("{np} players"),
+            &each(&|g| g.iter().filter(|x| x.players == np).count().to_string()),
+        );
+    }
+
+    t.head("Length (finished games)");
+    t.row(
+        "moves",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.moves as f64)).0)),
+    );
+    t.row(
+        "stock rounds",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.srs as f64)).0)),
+    );
+    t.row(
+        "operating rounds",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.ors as f64)).0)),
+    );
+    let ends = ["last set", "bankruptcy", "a price at 450"];
+    for (e, name) in ends.iter().enumerate() {
+        t.row(
+            &format!("ended by {name}"),
+            &each(&|g| {
+                let f = fin(g);
+                pct(f.iter().filter(|x| x.end == e).count() as f64 / f.len().max(1) as f64)
+            }),
+        );
+    }
+    for (k, name) in PHASE_NAMES.iter().enumerate() {
+        t.row(
+            &format!("ended in {name}"),
+            &each(&|g| {
+                let f = fin(g);
+                pct(f.iter().filter(|x| x.end_phase == k).count() as f64 / f.len().max(1) as f64)
+            }),
+        );
+    }
+    t.row(
+        "final worth per player",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.final_worth)).0)),
+    );
+    for np in [3, 4] {
+        for seat in 0..np {
+            t.row(
+                &format!("{np}p: seat {} wins", (b'A' + seat as u8) as char),
+                &each(&|g| {
+                    let f: Vec<&Game> = fin(g).into_iter().filter(|x| x.players == np).collect();
+                    pct(mean(f.iter().map(|x| x.wins[seat])).0)
+                }),
+            );
+        }
+    }
+
+    t.head("Pace: OR in which a phase began");
+    for (k, name) in PHASE_NAMES.iter().enumerate().skip(1) {
+        t.row(
+            name,
+            &each(&|g| {
+                let (m, c) = mean(g.iter().filter_map(|x| x.phase_at[k]).map(|o| o as f64));
+                format!("{} ({})", num(m), c)
+            }),
+        );
+    }
+
+    t.head("Trains per game (finished games)");
+    for (k, name) in TRAIN_NAMES.iter().enumerate() {
+        t.row(
+            &format!("{name} bought from the depot"),
+            &each(&|g| num(mean(fin(g).iter().map(|x| x.depot[k] as f64)).0)),
+        );
+    }
+    t.row(
+        "rusted",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.rusted as f64)).0)),
+    );
+    t.row(
+        "bought from a company",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.trades as f64)).0)),
+    );
+    t.row(
+        "upgraded",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.upgrades as f64)).0)),
+    );
+    t.row(
+        "discarded",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.discards as f64)).0)),
+    );
+
+    t.head("Operating");
+    t.row(
+        "revenue per run",
+        &each(&|g| {
+            let total: f64 = g.iter().map(|x| x.revenue.iter().sum::<f64>()).sum();
+            let runs: usize = g.iter().map(|x| x.runs).sum();
+            num(total / runs.max(1) as f64)
+        }),
+    );
+    t.row(
+        "dividends paid",
+        &each(&|g| {
+            let pays: usize = g.iter().map(|x| x.pays).sum();
+            let holds: usize = g.iter().map(|x| x.holds).sum();
+            pct(pays as f64 / (pays + holds).max(1) as f64)
+        }),
+    );
+    t.row(
+        "tiles laid per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.lays as f64)).0)),
+    );
+    t.row(
+        "tokens per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.tokens as f64)).0)),
+    );
+
+    t.head("Pars");
+    t.row(
+        "companies parred per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.pars.len() as f64)).0)),
+    );
+    t.row(
+        "stock round of a par",
+        &each(&|g| num(mean(g.iter().flat_map(|x| x.par_sr.iter().map(|&r| r as f64))).0)),
+    );
+    for (auction, what) in [(true, "major"), (false, "other")] {
+        for price in [67, 80, 95, 100] {
+            t.row(
+                &format!("{what} parred at {price}"),
+                &each(&|g| {
+                    let all: Vec<u32> = g
+                        .iter()
+                        .flat_map(|x| x.pars.iter().filter(|p| p.1 == auction).map(|p| p.0))
+                        .collect();
+                    pct(all.iter().filter(|&&p| p == price).count() as f64
+                        / all.len().max(1) as f64)
+                }),
+            );
+        }
+    }
+
+    let by_round = |title: &str, f: &dyn Fn(&Game) -> &Vec<f64>| {
+        t.head(title);
+        for r in 0..ROUNDS {
+            let cells = each(&|g| {
+                let (m, c) = mean(g.iter().filter_map(|x| f(x).get(r).copied()));
+                if c == 0 {
+                    "-".into()
+                } else {
+                    format!("{} ({})", num(m), c)
+                }
+            });
+            if cells.iter().all(|c| c == "-") {
+                break;
+            }
+            t.row(&format!("{}", r + 1), &cells);
+        }
+    };
+    by_round("Revenue of all runs, by OR (games)", &|x| &x.revenue);
+    by_round("Shares per player at SR start", &|x| &x.sr_shares);
+    by_round("Cash per player at SR start", &|x| &x.sr_cash);
+    by_round("Companies floated at SR start", &|x| &x.sr_floated);
+    by_round("Shares bought in each SR", &|x| &x.sr_bought);
+    by_round("Shares sold in each SR", &|x| &x.sr_sold);
+}

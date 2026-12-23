@@ -237,3 +237,35 @@ part):
 Train life and price still lose. Rivals wins by 22 standard errors, so base is now worth,
 income and rivals. With rivals, holding back the leader counts: the bots rust each other's
 trains and push each other into bankruptcy, as people do.
+
+## The beam
+
+The whole-turn beam at its width of 8 against narrower and wider beams, base being worth,
+income and rivals:
+
+    fairtest --a base --b base,beam=1 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base beam=1 noise=0.002 salt=0   commit e9154e3
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     80.8% ± 1.3   even 33.3%   by seat 49.0 99.5 94.0
+    share   46.1% ± 0.4
+    margin  +2641 ± 120
+    ended   450: 409  bankrupt: 151  last set: 40   moves 828   stalled deals 0
+
+    fairtest --a base --b base,beam=4 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base beam=4 noise=0.002 salt=0   commit e9154e3
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     35.0% ± 1.6   even 33.3%   by seat 1.0 73.5 30.5
+    share   34.0% ± 0.3
+    margin  -1048 ± 83
+    ended   450: 273  bankrupt: 91  last set: 236   moves 934   stalled deals 0
+
+    fairtest --a base --b base,beam=16 --deals 200
+    A base beam=8 noise=0.002 salt=0   B base beam=16 noise=0.002 salt=0   commit e9154e3
+    3 players, 200 deals, 600 games, seed 1, fresh setups
+    win     33.0% ± 1.6   even 33.3%   by seat 3.0 67.0 29.0
+    share   33.9% ± 0.3
+    margin  -1113 ± 87
+    ended   450: 290  bankrupt: 108  last set: 202   moves 934   stalled deals 0
+
+Searching the whole turn wins by a wide margin over one move of look-ahead. Beams of 4, 8
+and 16 are level, so the width stays at 8 for now; 4 would be as strong and cheaper.

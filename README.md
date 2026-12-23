@@ -38,8 +38,13 @@ meets the same deals. A gap smaller than about twice the ± figures is noise.
 
     target/release/fairtest --a base --b base,price=0      # one bot against copies of another
     target/release/why traces/human.txt.gz 273544 40 base  # what the bot weighed at a position
+    target/release/stats traces/human.txt.gz bots.txt.gz   # how games go: pace, trains, pars...
 
-`docs/02-fair-test.md` explains the test; results go in `docs/fair-tests.md`.
+`docs/02-fair-test.md` explains the test; results go in `docs/fair-tests.md`. For `stats`,
+play the bot on the human games' deals first, so both columns start alike:
+
+    cargo run --release -p bot --example botgames -- --from traces/human.txt.gz \
+        --games 187 --seats base --out bots.txt.gz
 
 ## Other games
 
@@ -56,7 +61,7 @@ and `whatif` open them directly. To add them to the human-game traces, see
 | `sim/examples/` | `import` and `retrace` for traces, `show` for one position, `bench` |
 | `bot/src/search.rs`, `eval.rs` | The bot: a beam search over a whole turn, scored by a hand-built evaluation |
 | `bot/src/fair.rs` | The fair test |
-| `bot/src/bin/` | `play`, `whatif`, `fairtest`, `why` |
+| `bot/src/bin/` | `play`, `whatif`, `fairtest`, `why`, `stats` |
 | `traces/` | Regression games: a fingerprint of every position |
 
 ## Limits
