@@ -615,6 +615,16 @@ impl State {
         }
     }
 
+    /// Whether a tile left in the supply could go on `h` now as the company's own lay, joining
+    /// its track on one of the sides in `reach`. The lays above ask the same of each tile.
+    pub fn could_lay(&self, c: usize, h: usize, reach: u8) -> bool {
+        !self.blocked_hex(h, Ent::Corp(c))
+            && self.potential_tiles(h).any(|t| {
+                (0..6)
+                    .any(|r| self.track_rotation_ok(c, h, t, r, reach) && self.track_kept(h, t, r))
+            })
+    }
+
     fn token_moves(&self, c: usize, can: u32, buf: &mut Vec<Move>) {
         if can & A_TOKEN == 0 {
             return;

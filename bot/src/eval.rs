@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use sim::data::{
-    COMPANY_MAJOR, COMPANY_VALUE, LONDON_BONUS_FERRY_SUPPLY_HEX, NONE, TRAIN_PRICE, TRAIN_RUSTS_ON,
+    COMPANY_MAJOR, COMPANY_VALUE, LONDON_BONUS_FERRY_SUPPLY_HEX, NONE, PHASE_TILES, TILES,
+    TRAIN_PRICE, TRAIN_RUSTS_ON,
 };
 use sim::{
     HexState, MAX_PLAYERS, NCOMPANIES, NCORPS, NHEXES, NMINORS, NORD, NTRAINS, Round, Routes, SQG,
@@ -28,6 +29,8 @@ pub const WORTH: usize = 0;
 pub const INCOME: usize = 1;
 pub const TRAIN_LIFE: usize = 2;
 pub const PRICE: usize = 3;
+pub const GROWTH: usize = 4;
+pub const FRONTIER: usize = 5;
 pub const RIVALS: usize = 6;
 pub const NPARTS: usize = PARTS.len();
 
@@ -414,6 +417,10 @@ struct Outlook {
     /// a private's income until it closes, less the face value that `worth` counts, which
     /// disappears when it closes
     private: [f64; NCOMPANIES],
+    /// per 10% share, what the company's track would add with a longer train (`growth`)
+    growth: [f64; NCORPS],
+    /// per 10% share, what its loose track points at (`frontier`)
+    frontier: [f64; NCORPS],
 }
 
 /// `ors` is how many operating rounds are left (`future`).
@@ -425,6 +432,8 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
     let mut rust = [0.0; NCORPS];
     let mut debt = [0.0; NCORPS];
     let mut shortfall = [0.0; NCORPS];
+    let mut growth = [0.0; NCORPS];
+    let mut frontier = [0.0; NCORPS];
     for c in 0..NCORPS {
         let k = &s.corps[c];
         if !k.ipoed {
@@ -459,6 +468,13 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
             ((100 - s.ipo_percent(c)) as f64 / 60.0).min(1.0)
         };
         per_share[c] = plain * pay / 10.0 * floating;
+        if earning && w.parts[GROWTH] != 0.0 {
+            let more = longer_train(s, &mut map, c, trains, rev, left, rate);
+            growth[c] = more * pay / 10.0 * floating;
+        }
+        if earning && w.parts[FRONTIER] != 0.0 {
+            frontier[c] = loose_ends(s, c, left) * pay / 10.0 * floating;
+        }
         if earning && w.parts[TRAIN_LIFE] != 0.0 {
             let (lasting, owed) = train_life(s, &mut map, c, left, rate, pay);
             rust[c] = (lasting - plain) * pay / 10.0;
@@ -510,7 +526,71 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
         debt,
         shortfall,
         private,
+        growth,
+        frontier,
     }
+}
+
+/// What a company's run would gain with its shortest train swapped for the next longer kind,
+/// for the operating rounds after that kind goes on sale and the company runs it
+/// (docs/02-fair-test.md, "Growth"). Income counts only the run with the trains the company
+/// has, so track and tokens that only a longer train can use were worth nothing. `rev` is the
+/// run `outlook` counts.
+fn longer_train(
+    s: &State,
+    map: &mut Map,
+    c: usize,
+    trains: &[u8],
+    rev: f64,
+    left: f64,
+    rate: f64,
+) -> f64 {
+    let mut kinds = [NONE; 4];
+    let n = trains.len().max(1);
+    if trains.is_empty() {
+        kinds[0] = cheapest_depot_train(s);
+    } else {
+        kinds[..n].copy_from_slice(trains);
+    }
+    let longest = kinds[..n].iter().copied().max().unwrap_or(0) as usize;
+    let Some(next) = (longest + 1..NTRAINS).find(|&k| s.depot[k] > 0) else {
+        return 0.0;
+    };
+    let shortest = (0..n).min_by_key(|&i| kinds[i]).unwrap_or(0);
+    kinds[shortest] = next as u8;
+    // a train bought in one operating round first runs in the next
+    let rounds = left - trains_before(s, next) / rate - 1.0;
+    (map.revenue(c, &kinds[..n]) - rev).max(0.0) * rounds.max(0.0)
+}
+
+/// How many hexes next to a company's loose ends count toward its frontier.
+const FRONTIER_HEXES: usize = 2;
+
+/// The best stops a company's loose track points at but does not reach yet: each what it
+/// would add to a run for the operating rounds left, less the terrain cost of the lay there
+/// (docs/02-fair-test.md, "Frontier"). A turn's search ends after one operating round's
+/// lays, so without this a lay toward a city two lays away scored nothing. A stop counts only
+/// if a tile left in the supply could join it to the loose end now.
+fn loose_ends(s: &State, c: usize, left: f64) -> f64 {
+    let level = PHASE_TILES[s.phase as usize] as usize - 1;
+    let mut best = [0.0; FRONTIER_HEXES];
+    for (h, reach) in s.frontier(c) {
+        let t = &TILES[s.hexes[h].tile as usize];
+        let stop = t
+            .cities
+            .iter()
+            .map(|x| x.revenue[level])
+            .chain(t.towns.iter().map(|x| x[level]))
+            .chain(t.offboards.iter().map(|x| x[level]))
+            .max()
+            .unwrap_or(0) as f64;
+        let v = stop * (left - 1.0).max(0.0) - t.cost as f64;
+        if v > best[FRONTIER_HEXES - 1] && s.could_lay(c, h, reach) {
+            best[FRONTIER_HEXES - 1] = v;
+            best.sort_by(|a, b| b.total_cmp(a));
+        }
+    }
+    best.iter().sum()
 }
 
 /// The outlook, company by company, for reading by eye (`why --outlook`).
@@ -528,13 +608,15 @@ pub fn outlook_lines(s: &State, w: &Weights, horizon: f64) -> Vec<String> {
             .map(|&t| sim::data::TRAIN_NAMES[t as usize])
             .collect();
         out.push(format!(
-            "{:>6} cash {:>5} trains {:<12} per share {:>7.1} rust {:>7.1} debt {:>6.1} price {:>4} to {:>4}",
+            "{:>6} cash {:>5} trains {:<12} per share {:>7.1} rust {:>7.1} debt {:>6.1} growth {:>6.1} frontier {:>6.1} price {:>4} to {:>4}",
             sim::data::CORP_NAMES[c],
             k.cash,
             trains.join(","),
             o.per_share[c],
             o.rust[c],
             o.debt[c],
+            o.growth[c],
+            o.frontier[c],
             if k.has_price { s.price(c) } else { 0 },
             f.prices[c]
         ));
@@ -710,6 +792,8 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
             }
         }
         row[PRICE] = rise;
+        row[GROWTH] = (0..NCORPS).map(|c| shares[c] * o.growth[c]).sum();
+        row[FRONTIER] = (0..NCORPS).map(|c| shares[c] * o.frontier[c]).sum();
     }
     if s.round == Round::Auction {
         for co in 0..NCOMPANIES {

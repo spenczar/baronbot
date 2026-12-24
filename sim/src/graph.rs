@@ -218,15 +218,15 @@ impl State {
 
 impl State {
     /// The hexes the company's track points into on a side that has no track there yet,
-    /// leaving out hexes where it already reaches a stop. These are where its next lays
-    /// could take it.
-    pub fn frontier(&self, c: usize) -> Vec<usize> {
+    /// leaving out hexes where it already reaches a stop, each with those sides as a mask.
+    /// These are where its next lays could take it.
+    pub fn frontier(&self, c: usize) -> Vec<(usize, u8)> {
         let g = self.graph(c);
         (0..NHEXES)
-            .filter(|&h| {
+            .filter_map(|h| {
                 let edges = g.hexes[h];
                 if edges & CONNECTED == 0 || g.nodes[h] != 0 {
-                    return false;
+                    return None;
                 }
                 let hs = &self.hexes[h];
                 let mut built = 0u8;
@@ -237,7 +237,8 @@ impl State {
                         }
                     }
                 }
-                edges & 0x3f & !built != 0
+                let open = edges & 0x3f & !built;
+                (open != 0).then_some((h, open))
             })
             .collect()
     }

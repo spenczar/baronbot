@@ -325,3 +325,26 @@ so with a cash rate of 1 or more, nobody wanting SQG at its face stalled the auc
 whoever's privates pay least, of those who can afford it, now buys the cheapest. And a
 company buys a private only from its own president: the bots had bought other players'
 privates 861 times in 187 games at about half face, where people never do.
+
+## Growth and frontier
+
+Growth counts what a company's run would gain with its shortest train swapped for the next
+longer kind, from when that kind is on sale to the end. Frontier counts the best two stops
+on hexes its loose track points into, for the operating rounds left, less the terrain cost
+of the lay, and only where a tile left in the supply could join them now. Each against
+base, both with cash_rate=2 (734 deals each, commit fd77b43 dirty):
+
+| one bot | win |
+|---|---|
+| growth=1 | 31.7% ± 1.0 |
+| growth=0.5 | 33.9% ± 0.9 |
+| frontier=1, any tile | 30.8% ± 0.9 |
+| frontier=0.3, any tile | 34.1% ± 1.0 |
+| frontier=1 | 30.8% ± 1.0 |
+| frontier=0.3 | 33.6% ± 0.9 |
+
+Neither wins, so both stay off. On the human deals they hardly change how the bots play:
+the same revenue by operating round, the same lays and tokens. The bots lay about as many
+tiles per operating round as people do; where their revenue falls behind, from the
+eighth round on, people are running 7 and D trains, which the bots, ending at 450 two
+games in three, mostly never reach.
