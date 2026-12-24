@@ -124,5 +124,5 @@ specified in `docs/league.md`.
 
 ## License
 
-The code is under the MIT License (`LICENSE`). The game is not: 1894 was designed by Jan
-Kłos, and the map, tiles and prices in `sim/src/data.rs` describe it.
+The code is under the MIT License (`LICENSE`). The game is not (`NOTICE`): 1894 was designed
+by Jan Kłos, and the map, tiles and prices in `sim/src/data.rs` describe it.

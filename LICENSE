@@ -19,25 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-The game itself is not covered. 1894 was designed by Jan Kłos, and the rights to it
-belong to its designer and publishers. The MIT License above applies to the software
-in this repository, not to any rights associated with the game. That includes the map,
-tiles, companies, trains and market in sim/src/data.rs, which describe 1894.
-
-sim/src/data.rs was generated from the 18xx.games engine (github.com/tobymao/18xx),
-which carries this notice:
-
-    The MIT License applies to the Software implementing the game platform on the
-    website 18xx.Games. All specific game titles appearing within the Software are
-    published on such website with permission from their respective designers and/or
-    publishers. The MIT License does not apply to any rights associated with such game
-    titles.
-
-    MIT License
-
-    Copyright (c) 2021 Tobias Mao
-
-    (followed by the same permission notice as above)
