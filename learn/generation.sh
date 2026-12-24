@@ -1,11 +1,15 @@
 #!/bin/sh
 # Stage C (docs/03-learned-evaluation.md): one generation of the learned evaluation.
 #     learn/generation.sh K
-# Plays games between the newest model, c(K-1), BASE and the model before it, writes their
-# positions, trains cK on every game so far, and fair-tests cK against BASE, against the
-# hand-made bot it bids like (AUCTION), and against c(K-1).
-# Playing against other bots, not only itself, is what shows a model its blunders: a
-# blunder every seat makes costs no seat anything.
+# Plays games with two seats of the newest model, c(K-1), and one of an older bot, writes
+# their positions, trains cK on them and a share of the games before, and fair-tests cK
+# against BASE, against the hand-made bot it bids like (AUCTION), and against c(K-1).
+# Two seats of the newest model: a position is worth what its holder will make of it, and
+# a model learns that from games it plays on itself. Learning from base's games taught c0
+# to c3 that cash is as good as a share, since base always spends it; their own games,
+# where it sat idle, were too few to unteach it. The third seat, BASE or one of the three
+# models before c(K-1) in turn, is what shows a model its blunders: a blunder every seat
+# makes costs no seat anything.
 #
 # Generation 0 plays BASE against itself, SELF files of GAMES games (default 6), and c0
 # learns from those alone. Files already made are kept, so a stopped run carries on.
@@ -20,7 +24,8 @@
 # value privates' income more, won 36.8% with a model and 28.7% with the base of the time,
 # until base's auction learned the same (bid_rate). Against a different AUCTION, the test
 # against it, which bids alike, is the one that measures the model. OLD (default 0.25): the
-# fraction kept of the games from before the last two generations. From generation 1 on, cK
+# fraction kept of the games from before the last two generations; SELF_KEEP (default 0.1),
+# of base's own games, once they are. From generation 1 on, cK
 # starts from c(K-1) and trains 3 epochs, not 12 from scratch: training on every game so far
 # grew past memory (generation 3's took 156 minutes, its games 84), and the epochs after the
 # first barely moved the validation loss. The old games, cut down, still keep the model from
@@ -36,15 +41,23 @@ DEALS=${DEALS:-734}
 BASE=${BASE:-base}
 AUCTION=${AUCTION:-$BASE}
 OLD=${OLD:-0.25}
+SELF_KEEP=${SELF_KEEP:-0.1}
 bot() { echo "$AUCTION,model=c$1"; }
 new=$(bot $((k - 1)))
-if [ "$k" -ge 2 ]; then old=$(bot $((k - 2))); else old=$BASE; fi
+# new:new:X for each older X, so that seat i of game g, entry (i + g) mod the count, gives
+# every game two seats of the newest model and one of an older bot
+seats="$new:$new:$BASE"
+j=2
+while [ "$j" -le 4 ] && [ "$j" -le "$k" ]; do
+    seats="$seats:$new:$new:$(bot $((k - j)))"
+    j=$((j + 1))
+done
 log=$DATA/gen-$k.log
 {
     if [ "$k" -ge 1 ]; then
-        echo "generation $k, $(date): seats $new : $BASE : $old, $GAMES games"
+        echo "generation $k, $(date): seats $seats, $GAMES games"
         "$BIN/examples/botgames" --games "$GAMES" --from "traces/big-100$((k % 10))000.txt.gz" \
-            --seats "$new:$BASE:$old" --explore 0.05 --seed $((100 + k)) \
+            --seats "$seats" --explore 0.05 --seed $((100 + k)) \
             --out "$DATA/gen-$k.txt.gz"
         "$BIN/positions" --out "$DATA/gen-$k" "$DATA/gen-$k.txt.gz:0.02"
     else
@@ -71,7 +84,13 @@ log=$DATA/gen-$k.log
         */self-*) g=0 ;;
         *) g=${f##*/gen-} && g=${g%.f32} ;;
         esac
-        if [ "$g" -ge $((k - 1)) ]; then data="$data ${f%.f32}"; else data="$data ${f%.f32}:$OLD"; fi
+        if [ "$g" -ge $((k - 1)) ]; then
+            data="$data ${f%.f32}"
+        elif [ "$g" -eq 0 ]; then
+            data="$data ${f%.f32}:$SELF_KEEP"
+        else
+            data="$data ${f%.f32}:$OLD"
+        fi
     done
     init=""
     if [ "$k" -ge 1 ]; then init="--init ../bot/models/c$((k - 1)).txt"; fi
