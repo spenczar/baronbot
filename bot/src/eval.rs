@@ -32,13 +32,15 @@ pub const RIVALS: usize = 6;
 pub const NPARTS: usize = PARTS.len();
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 2] = ["pay_rate", "train_rate"];
+pub const SETTINGS: [&str; 3] = ["pay_rate", "train_rate", "cash_rate"];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
 pub const PAY_RATE: usize = 0;
 /// trains bought per operating round, which sets how soon phases change
 pub const TRAIN_RATE: usize = 1;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5];
+/// what cash spent in the auction would have earned in the first stock round's shares, per F
+pub const CASH_RATE: usize = 2;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -53,6 +55,7 @@ const SIX: usize = 4;
 const D: usize = 6;
 /// the 3 train starts phase Green
 const GREEN: usize = 1;
+const BROWN: u8 = 3;
 
 /// One weight per part, and the settings. A weight of 0 turns its part off.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -476,18 +479,30 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
             // closes when its company first operates
             now
         } else if co == SQG as usize {
-            // pays 70 once Saint-Quentin is green and 100 once brown, until Purple; with
-            // nothing there yet, count 70 from when green tiles arrive
-            let left = (trains_before(s, D) / rate).min(future).max(0.0);
-            if now > 0.0 {
-                now * left
-            } else {
-                70.0 * (left - trains_before(s, GREEN) / rate - 1.0).max(0.0)
-            }
+            // Pays 70 once Saint-Quentin is green and 100 once brown, until Purple (rules
+            // 11.2.2.5), and only what it pays now counts. Counting 70 from the first green
+            // tiles made it worth about 460 before anyone had built there, so the bots bid
+            // it to 445 and its buyer lost, where people pay 90: someone has to upgrade
+            // Saint-Quentin, and nobody else wants to.
+            now * (trains_before(s, D) / rate).min(future).max(0.0)
         } else {
             now * (trains_before(s, SIX) / rate).min(future).max(0.0)
         };
-        *out = income - COMPANY_VALUE[co] as f64;
+        let face = COMPANY_VALUE[co] as f64;
+        *out = income - face;
+        // In green, blue and brown a company may buy a private from a player for up to
+        // twice its face (rules 11.2). People sell nearly every private but SQG that way:
+        // it pays until then, and the sale turns a treasury into cash, a face's worth more
+        // than `worth` counts. A major's shareholding closes instead and may not be sold.
+        if COMPANY_MAJOR[co] == NONE && s.phase <= BROWN {
+            let until = if s.phase == 0 {
+                (trains_before(s, GREEN) / rate).min(future).max(0.0)
+            } else {
+                0.0
+            };
+            let pays = if co == SQG as usize { 0.0 } else { now };
+            *out = out.max(pays * until + face);
+        }
     }
     Outlook {
         per_share,
@@ -588,6 +603,28 @@ fn on_sale_at(s: &State, when: f64, rate: f64) -> usize {
     (0..NTRAINS)
         .find(|&k| s.depot[k] > 0 && trains_before(s, k + 1) / rate > when)
         .unwrap_or(D)
+}
+
+/// What each private would be worth to whoever wins it for nothing, in cash spent now: the
+/// most a bot would bid (`auction`). Without the income part a private is worth its face.
+///
+/// Cash in the auction is worth more than its face: in the first stock round it buys shares in
+/// companies its owner runs, which pay all game. People pay about 1.2 times face, though a
+/// private's income and its sale to a company at twice face (rules 11.2) bring two or three
+/// times that; the Nord minor, 430 that way, goes for 169. So what a private pays itself
+/// counts at `1 / (1 + cash_rate)` of cash now, while the shares it brings (the Nord share, a
+/// major's president's certificate) count in full, since they are that first round's shares.
+pub fn private_values(s: &State, w: &Weights, horizon: f64) -> [f64; NCOMPANIES] {
+    let mut v = [0.0; NCOMPANIES];
+    let f = future(s, w, horizon);
+    let o = outlook(s, w, f.ors);
+    let later = 1.0 - 1.0 / (1.0 + w.settings[CASH_RATE]);
+    for (co, x) in v.iter_mut().enumerate() {
+        let face = COMPANY_VALUE[co] as f64;
+        let own = face + w.parts[INCOME] * o.private[co];
+        *x = face + w.parts[INCOME] * (bid_value(s, &o, co, 0.0) - face) - own * later;
+    }
+    v
 }
 
 /// What winning a private at `price` would be worth to its buyer. A bid's result shows only

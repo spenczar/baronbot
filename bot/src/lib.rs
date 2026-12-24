@@ -1,6 +1,7 @@
 //! Players for 1894 and the fair test that measures one against another.
 //! docs/02-fair-test.md is the specification.
 
+pub mod auction;
 pub mod eval;
 pub mod fair;
 pub mod player;

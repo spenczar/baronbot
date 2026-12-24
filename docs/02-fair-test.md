@@ -238,10 +238,18 @@ repeatable.
   games. People trade between their own companies in desperation, when the buyer has no
   train and its treasury cannot pay for one, or to open a slot, when the seller is at its
   train limit and wants a newer train. The players trade only then.
+- A company may buy a private from a player in Green, Blue and Brown, again at a price both
+  agree (rules 11.2). In 187 human games, 935 privates went to companies, every one to a
+  company its seller runs, at about twice face. The players buy only those.
 - Once the cheapest private has sold, nothing in the rules ends a round of passes in the
   auction: the privates pay out and the auction goes on (rules 5.1, and the engine's
   `WaterfallAuction#all_passed!`). A bot that values nothing it could buy passes forever.
-  That is the bot's fault, not the rules', and such a game stalls.
+  That is the bot's fault, not the rules', so whoever's privates pay least, of those who
+  can afford the cheapest, buys it rather than pass (`bot/src/auction.rs`).
+- Searched like other moves, a bid looks won the moment it is made, and a pass costs
+  nothing while every round of passes pays the owners. The bots bid SQG to 445, against
+  90 in human games, and one seat almost never won. The auction has its own policy
+  (`bot/src/auction.rs`; docs/fair-tests.md, "The auction").
 
 ## Shape of the code
 

@@ -1,6 +1,7 @@
 use sim::data::{CORP_NAMES, PHASE_TRAIN_LIMIT, TRAIN_PRICE};
-use sim::{BY_CORP, Ent, Kind, MAX_PLAYERS, Move, State};
+use sim::{BY_CORP, Ent, Kind, MAX_PLAYERS, Move, Round, State};
 
+use crate::auction;
 use crate::eval::{Weights, cheapest_depot_train};
 use crate::rng::{Rng, mix};
 use crate::search::{self, Bot};
@@ -114,7 +115,14 @@ pub fn choose(s: &State, legal: &[Move], player: &Player, rng: &mut Rng) -> Move
     playable(s, legal, &mut moves);
     match &player.brain {
         Brain::Random => random_move(&moves, rng),
-        Brain::Bot(b) => search::choose(s, &moves, b, rng),
+        Brain::Bot(b) => {
+            let bid = if s.round == Round::Auction {
+                auction::choose(s, &moves, b, rng)
+            } else {
+                None
+            };
+            bid.unwrap_or_else(|| search::choose(s, &moves, b, rng))
+        }
     }
 }
 
@@ -123,15 +131,18 @@ pub fn choose(s: &State, legal: &[Move], player: &Player, rng: &mut Rng) -> Move
 /// upon price") happens outside it. No player here buys from a company another player runs:
 /// without the seller to refuse, companies passed their trains around for 1 F, ran them for
 /// every company each round, and never bought from the depot. From its own companies it
-/// buys only when `worth_trading` says so. If that leaves nothing, all the legal moves stay.
+/// buys only when `worth_trading` says so. Privates are the same: a company may buy one from
+/// a player only if both agree (rules 11.2), and the bots bought other players' privates at
+/// half their face, where people sold all 935 of theirs in 187 games to their own companies,
+/// at nearly twice the face. So a company buys only its president's privates. If that leaves
+/// nothing, all the legal moves stay.
 pub fn playable(s: &State, legal: &[Move], out: &mut Vec<Move>) {
     let start = out.len();
-    out.extend(
-        legal
-            .iter()
-            .copied()
-            .filter(|&m| m.kind() != Kind::TrainFrom || worth_trading(s, m.a() as usize)),
-    );
+    out.extend(legal.iter().copied().filter(|&m| match m.kind() {
+        Kind::TrainFrom => worth_trading(s, m.a() as usize),
+        Kind::Private => s.owner(s.operator()) == Some(s.companies[m.a() as usize].owner as usize),
+        _ => true,
+    }));
     if out.len() == start {
         out.extend_from_slice(legal);
     }

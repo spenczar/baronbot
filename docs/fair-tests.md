@@ -269,3 +269,59 @@ income and rivals:
 
 Searching the whole turn wins by a wide margin over one move of look-ahead. Beams of 4, 8
 and 16 are level, so the width stays at 8 for now; 4 would be as strong and cheaper.
+
+## The auction
+
+Searched like any other move, the auction went wrong (`bot/src/auction.rs` says how). On
+the 187 human deals the bots bid SQG to 445, where people pay 90, and the buyer lost; in
+three-player games seat B won 74% and seat A 6%, and in four-player games seat D won 1%.
+The beams above show it too, by seat. Now a bot buys the cheapest private, or bids on
+another, only while the price leaves it a margin below what the private is worth to it,
+drawn afresh at each decision, and passes otherwise. Of those it takes the one that leaves
+it the most, so it bids ahead on later privates. Privates count what they pay until a
+company may buy them, then their sale to the owner's company at twice face, as people
+sell them. A first version, which bought only the cheapest, against the searched auction
+(a switch since removed):
+
+    fairtest --a base --b base,old_auction=1
+    A base beam=8 noise=0.002 salt=0   B base old_auction=1 beam=8 noise=0.002 salt=0   commit 55300b9 (dirty)
+    3 players, 734 deals, 2202 games, seed 1, fresh setups
+    win     41.0% ± 1.4   even 33.3%   by seat 40.3 42.3 40.3
+    share   35.6% ± 0.2
+    margin  -551 ± 64
+    ended   450: 1121  bankrupt: 269  last set: 812   moves 851   stalled deals 0
+
+Seat wins on the human deals evened out, to 35/32/33 with three players and 27/28/23/21
+with four. Bidding ahead raised the prices, the Nord minor's to 349, against 169 in human
+games. A private is a lot of cash later, its income and its sale bring the Nord minor
+about 430, but cash in the auction floats companies in the first stock round, and those
+pay all game. So what a private pays itself counts at `1 / (1 + cash_rate)` of cash now,
+and the shares it brings, the Nord share and a major's certificate, count in full. Each
+rate against none, then against each other (734 deals each, commit 55300b9 dirty):
+
+| one bot | against copies of | win |
+|---|---|---|
+| cash_rate=0.5 | cash_rate=0 | 46.9% ± 1.1 |
+| cash_rate=1 | cash_rate=0 | 41.6% ± 1.1 |
+| cash_rate=2 | cash_rate=0 | 43.5% ± 1.0 |
+| cash_rate=0.25 | cash_rate=0.5 | 38.9% ± 1.0 |
+| cash_rate=0.5 | cash_rate=1 | 39.4% ± 1.1 |
+| cash_rate=0 | cash_rate=2 | 31.2% ± 1.0 |
+| cash_rate=0.25 | cash_rate=2 | 31.2% ± 1.0 |
+| cash_rate=0.5 | cash_rate=2 | 33.4% ± 1.0 |
+| cash_rate=1 | cash_rate=2 | 31.8% ± 1.0 |
+| cash_rate=3 | cash_rate=2 | 31.9% ± 1.0 |
+
+Every rate beats none, and a lower rate beats a field of higher ones up to 1, but none
+beats a field of 2, so 2 is the default. Testing one bot against copies of another
+rewards whatever exploits that one opponent, and only the last block shows a rate nobody
+beats. On the human deals at 2, the Nord minor goes for 198 and the majors' shareholdings
+for 189 to 196 (people: 169, and about 190), and players spend 275 in three-player games
+(people: 293) and come to the first stock round with 281 (people: 268). The small privates
+still go at face, where people pay about 1.2 times.
+
+Two more rules came with it. Once LRC has sold, a round of passes makes nothing cheaper,
+so with a cash rate of 1 or more, nobody wanting SQG at its face stalled the auction:
+whoever's privates pay least, of those who can afford it, now buys the cheapest. And a
+company buys a private only from its own president: the bots had bought other players'
+privates 861 times in 187 games at about half face, where people never do.

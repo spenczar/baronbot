@@ -8,9 +8,12 @@
 
 use std::path::Path;
 
+use std::collections::HashMap;
+
+use bot::player::decider;
 use bot::starts::read_trace;
-use sim::data::{PHASE_NAMES, TRAIN_NAMES};
-use sim::{Kind, MAX_PLAYERS, Move, NCORPS, NTRAINS, Round, State};
+use sim::data::{COMPANY_NAMES, COMPANY_VALUE, NONE, PHASE_NAMES, TRAIN_NAMES};
+use sim::{Kind, MAX_PLAYERS, Move, NCOMPANIES, NCORPS, NTRAINS, Round, State};
 
 /// Rounds shown in the round-by-round tables.
 const ROUNDS: usize = 24;
@@ -53,6 +56,12 @@ struct Game {
     sr_sold: Vec<f64>,
     lays: usize,
     tokens: usize,
+    /// each private bought in the auction: the buyer's seat and the price
+    bought: [Option<(usize, u32)>; NCOMPANIES],
+    auction_moves: usize,
+    /// the seat that acts first in the first stock round, and each seat's cash then
+    sr1_first: Option<usize>,
+    sr1_cash: [f64; MAX_PLAYERS],
 }
 
 /// The finished games of a set.
@@ -100,6 +109,15 @@ fn study(g: &bot::starts::TraceGame) -> Game {
             label = now;
         }
         let m = Move::parse(text).expect("a move the trace played");
+        if s.round == Round::Auction {
+            out.auction_moves += 1;
+        } else if out.sr1_first.is_none() && s.round == Round::Stock {
+            out.sr1_first = Some(decider(&s));
+            for p in 0..n {
+                out.sr1_cash[p] = s.players[p].cash as f64;
+            }
+        }
+        let auction = (s.round == Round::Auction).then(|| (decider(&s), s.bids, s.companies));
         let before = trains_held(&s);
         let stock = s.depot;
         let round = s.round;
@@ -151,6 +169,21 @@ fn study(g: &bot::starts::TraceGame) -> Game {
             Kind::Lay => out.lays += 1,
             Kind::Token => out.tokens += 1,
             _ => {}
+        }
+        if let Some((actor, bids, owners)) = auction {
+            for co in 0..NCOMPANIES {
+                let p = s.companies[co].owner as usize;
+                if owners[co].owner != NONE || p >= n {
+                    continue;
+                }
+                // what the buyer bid, or paid outright for the cheapest
+                let price = if m.kind() == Kind::Bid && m.a() as usize == co && actor == p {
+                    m.lo()
+                } else {
+                    bids[co][p]
+                };
+                out.bought[co] = Some((p, price));
+            }
         }
         while phase < s.phase as usize {
             phase += 1;
@@ -398,6 +431,79 @@ fn main() {
         }
     }
 
+    t.head("Auction");
+    t.row(
+        "moves",
+        &each(&|g| num(mean(g.iter().map(|x| x.auction_moves as f64)).0)),
+    );
+    for co in 0..NCOMPANIES {
+        let sold = |g: &[Game]| -> Vec<(usize, u32, usize)> {
+            g.iter()
+                .filter_map(|x| x.bought[co].map(|(p, price)| (p, price, x.players)))
+                .collect()
+        };
+        if sets.iter().all(|g| sold(g).is_empty()) {
+            continue;
+        }
+        let name = COMPANY_NAMES[co];
+        t.row(
+            &format!("{name} (face {}) price", COMPANY_VALUE[co]),
+            &each(&|g| {
+                let v = sold(g);
+                format!(
+                    "{} ({})",
+                    num(mean(v.iter().map(|x| x.1 as f64)).0),
+                    v.len()
+                )
+            }),
+        );
+        for np in [3, 4] {
+            t.row(
+                &format!("  {np}p buyer's seat"),
+                &each(&|g| {
+                    let v: Vec<usize> = sold(g).iter().filter(|x| x.2 == np).map(|x| x.0).collect();
+                    (0..np)
+                        .map(|seat| {
+                            let k = v.iter().filter(|&&p| p == seat).count();
+                            let share = 100.0 * k as f64 / v.len().max(1) as f64;
+                            format!("{}{:.0}", (b'A' + seat as u8) as char, share)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }),
+            );
+        }
+    }
+    for np in [3, 4] {
+        for seat in 0..np {
+            let ch = (b'A' + seat as u8) as char;
+            t.row(
+                &format!("{np}p: seat {ch} spent"),
+                &each(&|g| {
+                    let v = g.iter().filter(|x| x.players == np).map(|x| {
+                        x.bought
+                            .iter()
+                            .flatten()
+                            .filter(|b| b.0 == seat)
+                            .map(|b| b.1 as f64)
+                            .sum()
+                    });
+                    num(mean(v).0)
+                }),
+            );
+            t.row(
+                &format!("{np}p: seat {ch} first in SR1"),
+                &each(&|g| {
+                    let v = g
+                        .iter()
+                        .filter(|x| x.players == np && x.sr1_first.is_some())
+                        .map(|x| if x.sr1_first == Some(seat) { 1.0 } else { 0.0 });
+                    pct(mean(v).0)
+                }),
+            );
+        }
+    }
+
     let by_round = |title: &str, f: &dyn Fn(&Game) -> &Vec<f64>| {
         t.head(title);
         for r in 0..ROUNDS {
@@ -421,4 +527,38 @@ fn main() {
     by_round("Companies floated at SR start", &|x| &x.sr_floated);
     by_round("Shares bought in each SR", &|x| &x.sr_bought);
     by_round("Shares sold in each SR", &|x| &x.sr_sold);
+
+    // what each seat ends the auction holding, most common first
+    for (name, g) in t.names.iter().zip(&sets) {
+        for np in [3, 4] {
+            println!("\nPrivates each seat bought, {np} players, {name}");
+            for seat in 0..np {
+                let mut count: HashMap<String, usize> = HashMap::new();
+                let games: Vec<&Game> = g.iter().filter(|x| x.players == np).collect();
+                for x in &games {
+                    let mut held: Vec<&str> = (0..NCOMPANIES)
+                        .filter(|&co| x.bought[co].is_some_and(|b| b.0 == seat))
+                        .map(|co| COMPANY_NAMES[co])
+                        .collect();
+                    held.sort();
+                    let key = if held.is_empty() {
+                        "-".to_string()
+                    } else {
+                        held.join("+")
+                    };
+                    *count.entry(key).or_default() += 1;
+                }
+                let mut top: Vec<(String, usize)> = count.into_iter().collect();
+                top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                let list: Vec<String> = top
+                    .iter()
+                    .take(4)
+                    .map(|(k, c)| {
+                        format!("{k} {:.0}%", 100.0 * *c as f64 / games.len().max(1) as f64)
+                    })
+                    .collect();
+                println!("  {}: {}", (b'A' + seat as u8) as char, list.join(", "));
+            }
+        }
+    }
 }
