@@ -567,10 +567,10 @@ run from the round it could be finished, less the terrain still to pay.
 | base,plans=1.5 | 31.2% ± 0.9 | 33.3% |
 | base,plans=2 | 28.2% ± 0.9 | 33.3% |
 
-So `base` has `plans 1`. The gain is modest, and these games may hide most of what plans
-are for: among bots that value price, 2,186 of these 2,202 games end with a price at 450,
-in about 610 moves, where people's mostly end in Purple, so track two rounds out has
-little time to pay.
+So `base` has `plans 1`. The gain is modest. Among bots that value price, 2,186 of these
+2,202 games end with a price at 450. On the human deals the bots' games last as many
+operating rounds as people's, 12.1 to 12.0, but 100% end at 450 and 1% in Purple, where
+people's end in Purple 92% of the time: the bots never rush the trains.
 
 How well plans foresee people's track (`diagnose --plans` on the 187 human games): 36.0%
 of people's lays on new track and 20.1% of their upgrades are on a hex of the company's
@@ -583,7 +583,9 @@ Blocks per game on the 187 human deals (`stats`), people against `base` before p
 tokens that lower another company's run when they go down, 5.6 and 3.7; brown splits that
 do, 2.8 and 5.8; tokens or lays that lower the run of another company's best plan, 14.9
 and 12.4. People block with tokens half as often again as the bot, as the person who played
-it found, while it splits cities twice as often.
+it found, while it splits cities twice as often. With plans the bot cuts other companies'
+plans 19.8 times a game, but its tokens cut runs no more often, 3.4 times, and its splits
+5.8.
 
 What plans cost (`botbench`, with the machine busy playing games, so upper bounds), base
 against base with plans: an evaluation after one move, mean 26.3 µs to 53.9 µs; a decision,
