@@ -45,6 +45,78 @@ What each one measures:
 No optimization was needed to meet these targets. What there is came from speeding up the
 bot.
 
+## D trains
+
+A D train has no limit on stops, so the route finder used to grow every route through a
+company's network, each one twice over (either side of the token could grow first), and
+kept the best revenue for each set of hexsides in a hash map. A big late network has
+hundreds of thousands of routes. `bench` measures it on every company with a token at every
+`run` in the human and random games where some company owns a D:
+
+- **Best run, a D owner's trains.** `State::revenue_with` for each company that owns a D,
+  with all its trains: 5,849 runs, a D alone or with a D, 7 or 6.
+- **Best run, a lone D, every company.** A single D for every company with a token: 12,371
+  runs. Bots ask this for companies that would have to buy one.
+
+| Benchmark | Before | Now |
+|---|---|---|
+| Best run, a D owner's trains, mean | 75.5 µs | 14.8 µs |
+| Best run, a D owner's trains, 99th percentile | 580 µs | 65 µs |
+| Best run, a D owner's trains, slowest | 83.7 ms | 5.8 ms |
+| Best run, a lone D, every company, mean | 34.1 µs | 7.8 µs |
+| Best run, a lone D, every company, 99th percentile | 435 µs | 39 µs |
+| Best run, a lone D, every company, slowest | 2.24 ms | 0.30 ms |
+
+Each pair was run in turn on a quiet machine, three times each, the "before" at commit
+8bf8346; the table gives the middle run. The late-game best run of the table above went from
+5.8 to 4.8 µs, and legal moves, random games and copies did not change.
+
+How the router works now (`sim/src/router.rs`):
+
+- **Arms.** A route runs through one of the company's tokens and leaves it in at most two
+  directions. An arm is the stops on one side, so a route is a token and one arm, or a token
+  and two arms with no stop or hexside in common. The router lists each token's arms once,
+  in the order it grows them, so that every arm is followed by the arms that go on from it,
+  and keeps with each arm where that run ends and the best any of them could add. Thousands
+  of arms stand for hundreds of thousands of routes.
+- **Pairing.** Two arms are paired only if they leave the token by different first steps. If
+  an arm clashes with another, shares a hexside or a stop, every arm that goes on from it
+  clashes too, and is skipped with it; so is every arm that would make the route too long
+  for the train, and every arm whose best could not beat the best route found so far. A
+  bonus stop's arm counts the most its bonus could add, so the bound never cuts a route that
+  could win. Every route that could beat the best is still scored.
+- **Same partial routes.** Track that loops through junction tiles can reach the same stops
+  over the same hexsides in another order. Such an arm, with the same last stop, is the same
+  as one listed already, and so is everything that goes on from it, so it is dropped. Arms
+  are compared by a fingerprint (an exclusive-or of a fixed number for each hexside and
+  stop), and a match is confirmed on the arms themselves. For Nord late in game 269209 this
+  cut a third of the arms.
+- **Several trains.** Each train lists its routes worth at least its best less a gap (150
+  for each other train), then one route per train is chosen with no hexside in common, as
+  before. In a run worth `best`, each train earns at least `best` less the most the others
+  could, so if the run found rules out the routes left off, it is the answer; otherwise the
+  lists are taken again down to what it does rule out. For the last train the first route
+  in its list that clears the others' hexsides is its best, and for long lists a bit per
+  route for each hexside finds it 64 routes at a time. Trains of one kind take their routes
+  in order, since which of them runs which makes no difference.
+
+Every answer was checked against the old router with the `revenues` example, which prints
+`best_revenue` and `revenue_with` for every company with a token at every operating-round
+position where some company owns a D: with every combination of the trains it owns, with a
+lone D and a lone 7, and with `--pairs` also two Ds and a D with a 7. `--all` takes every
+operating-round position, D or not. Run on the same traces with the old and the new router,
+the outputs were the same byte for byte:
+
+| Traces | Positions with a D | Companies owning a D | All operating positions |
+|---|---|---|---|
+| `human`, `random`, `recorded` and `sim/tests/games` | 6,874 | 24,941 | 62,726 |
+| the 12 `big-*` traces | 53,453 | 112,996 | 3,477,030 |
+| a newer `traces/human.txt.gz`, 187 games including the 52 above | 19,754 | 71,271 | 73,208 |
+
+The test games in `sim/tests/games` never reach a D. The old router took 2.1 s over one
+hypothetical run, two Ds for CFOR in game 269209, where every big route clashes with every
+other; the new one takes 50 ms.
+
 ## Bot
 
 The benchmarks from `docs/02-fair-test.md`, on the same machine, before and after the work
@@ -85,8 +157,33 @@ played forward with `State::sold_out_prices`, which skips the sort; and an evalu
 each player's shares once rather than once for each part. The fair test went from 381 to
 257 s with the simulator's changes alone, and to 147 s with these.
 
-The slowest decision still misses its target. D trains have no limit on stops, so in a big
-late network the router finds hundreds of thousands of routes for them, and the bot asks
-again for each tile lay it weighs. The same decisions make the longest games, but they do
-not hold up the end of a fair test: its 14 threads are busy about 98% of the run, before and
-after.
+The slowest decision missed its target. D trains have no limit on stops, so in a big late
+network the router found hundreds of thousands of routes for them, and the bot asks again
+for each tile lay it weighs. The same decisions make the longest games, but they do not hold
+up the end of a fair test: its 14 threads are busy about 98% of the run, before and after.
+
+Routing D trains by pairing arms ("D trains" above) brought it under its target. From
+`botbench`, three runs each on a quiet machine, the "before" at commit 8bf8346, the middle
+run:
+
+| Benchmark | Before | Now |
+|---|---|---|
+| Bot decision at the start of an operating turn, slowest | 256 ms | 88 ms |
+| Bot decision at the start of an operating turn, 99th percentile | 85 ms | 28 ms |
+| Bot decision at the start of an operating turn, mean | 6.9 ms | 3.9 ms |
+| Bot decision, any position, slowest | 235 ms | 62 ms |
+| Bot decision, any position, mean | 1.1 ms | 0.77 ms |
+| Evaluation after one move, mean | 18.9 µs | 8.4 µs |
+| Evaluation after one move, 99th percentile | 206 µs | 73 µs |
+| Router, every company's trains, mean | 18.6 µs | 6.1 µs |
+| Router, every company's trains, slowest | 87.5 ms | 6.0 ms |
+
+The fair test `fairtest --a base --b base,price=0` gave the same report byte for byte with
+both routers, in 69 s and 810 s of processor time rather than 74 s and 875 s; the machine
+was busier for the second run. It gains less because D trains are rare: no company owns one
+in nine of ten operating-round positions of the traces, and for trains a company has yet to
+buy the bot estimates a D's run by a 7's (`train_life` in `bot/src/eval.rs`). That estimate
+saves little now. In one run over the positions of the D-train benchmarks, a lone D took
+8.6 µs on average to a lone 7's 6.7 µs, 47 to 19 µs at the 99th percentile. It is left as it is,
+since routing the D changes play and would need a fair test. In a profile of the slowest
+decision, routing now takes about as much time as walking graphs for legal moves.

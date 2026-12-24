@@ -1,4 +1,5 @@
-//! The benchmarks in docs/01-simulator.md. Results go in docs/benchmarks.md.
+//! The benchmarks in docs/01-simulator.md, and best runs with D trains. Results go in
+//! docs/benchmarks.md.
 //!     cargo run --release --example bench
 
 #[path = "../tests/common/mod.rs"]
@@ -8,7 +9,10 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use common::{Rng, random_move};
-use sim::{Move, Setup, State};
+use sim::{Move, NCORPS, Round, Setup, State};
+
+/// The D train's kind.
+const D: u8 = 6;
 
 fn per(what: &str, total: std::time::Duration, n: usize) {
     let ns = total.as_nanos() as f64 / n as f64;
@@ -20,6 +24,49 @@ fn per(what: &str, total: std::time::Duration, n: usize) {
         (ns, "ns")
     };
     println!("{what:<44} {v:>9.2} {unit}   ({n} samples)");
+}
+
+/// Mean, 99th percentile and slowest of a set of timings, in the units `per` picks.
+fn spread(what: &str, mut times: Vec<std::time::Duration>) {
+    times.sort();
+    let n = times.len();
+    let total: std::time::Duration = times.iter().sum();
+    per(what, total, n);
+    per("  99th percentile", times[(n - 1) * 99 / 100], 1);
+    per("  the slowest", times[n - 1], 1);
+}
+
+/// Every company with a token at every `run` where some company owns a D, in the human and
+/// random games: the positions where D trains run, in networks built by people and at random.
+fn d_positions() -> Vec<(State, usize)> {
+    let mut out = Vec::new();
+    for file in ["traces/human.txt.gz", "traces/random.txt.gz"] {
+        for g in &common::read(&common::root().join(file)) {
+            let mut s = State::new(&common::setup_of(g));
+            for row in &g.rows {
+                if row.mv == "end" {
+                    break;
+                }
+                let owns_d = |c: usize| {
+                    let k = &s.corps[c];
+                    k.trains[..k.ntrains as usize].contains(&D)
+                };
+                if s.round == Round::Operating
+                    && row.mv.starts_with("run ")
+                    && (0..NCORPS).any(owns_d)
+                {
+                    for c in 0..NCORPS {
+                        let k = &s.corps[c];
+                        if k.floated && k.tok_hex[0] != sim::data::NONE {
+                            out.push((s, c));
+                        }
+                    }
+                }
+                s.apply(Move::parse(&row.mv).unwrap());
+            }
+        }
+    }
+    out
 }
 
 /// A game of random legal moves, as the selfplay example plays them.
@@ -81,6 +128,27 @@ fn main() {
         late_runs.len(),
     );
     per("  the slowest of them", slowest, 1);
+
+    // D trains have no limit on stops, so they have the longest searches
+    let ds = d_positions();
+    let mut owners = Vec::new();
+    let mut lone = Vec::new();
+    let mut total = 0u64;
+    for (s, c) in &ds {
+        let k = &s.corps[*c];
+        let trains = &k.trains[..k.ntrains as usize];
+        if trains.contains(&D) {
+            let one = Instant::now();
+            total += black_box(s).revenue_with(*c, trains) as u64;
+            owners.push(one.elapsed());
+        }
+        let one = Instant::now();
+        total += black_box(s).revenue_with(*c, &[D]) as u64;
+        lone.push(one.elapsed());
+    }
+    black_box(total);
+    spread("Best run, a D owner's trains", owners);
+    spread("Best run, a lone D, every company", lone);
 
     let t = Instant::now();
     for s in &positions {
