@@ -48,7 +48,13 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 4] = ["pay_rate", "train_rate", "cash_rate", "bid_rate"];
+pub const SETTINGS: [&str; 5] = [
+    "pay_rate",
+    "train_rate",
+    "cash_rate",
+    "bid_rate",
+    "rivals_mean",
+];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
 pub const PAY_RATE: usize = 0;
@@ -59,7 +65,10 @@ pub const CASH_RATE: usize = 2;
 /// how much more than the evaluation the auction weighs a private's income
 /// (`private_values`)
 pub const BID_RATE: usize = 3;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0];
+/// how much of the rivals part is the mean of the rivals other than the best, so that hurting
+/// one who is not leading counts too (`rivals`)
+pub const RIVALS_MEAN: usize = 4;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -943,12 +952,8 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
     let horizon = root.horizon;
     if w.model != 0 {
         let shares = net::get(w.model).shares(s, root);
-        let best = (0..s.n())
-            .filter(|&p| p != me)
-            .map(|p| shares[p])
-            .fold(f64::NEG_INFINITY, f64::max);
         let mut out = Score::default();
-        out.0[MODEL] = 1000.0 * (shares[me] - best);
+        out.0[MODEL] = 1000.0 * (shares[me] - rivals(s.n(), me, w, |p| shares[p]));
         return out;
     }
     let st = standings(s, w, horizon);
@@ -958,13 +963,26 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
         out.0[i] = w.parts[i] * st[me][i];
     }
     if w.parts[RIVALS] != 0.0 {
-        let best = (0..s.n())
-            .filter(|&p| p != me)
-            .map(own)
-            .fold(f64::NEG_INFINITY, f64::max);
-        out.0[RIVALS] = -w.parts[RIVALS] * best;
+        out.0[RIVALS] = -w.parts[RIVALS] * rivals(s.n(), me, w, own);
     }
     out
+}
+
+/// What the rivals part deducts for `me`'s rivals with scores `score`: the best one's, with
+/// `rivals_mean` of it given to the mean of the others.
+fn rivals(n: usize, me: usize, w: &Weights, score: impl Fn(usize) -> f64) -> f64 {
+    let (mut best, mut sum, mut k) = (f64::NEG_INFINITY, 0.0, 0);
+    for p in (0..n).filter(|&p| p != me) {
+        let x = score(p);
+        best = best.max(x);
+        sum += x;
+        k += 1;
+    }
+    let m = w.settings[RIVALS_MEAN];
+    if m == 0.0 || k < 2 {
+        return best;
+    }
+    (1.0 - m) * best + m * (sum - best) / (k - 1) as f64
 }
 
 #[cfg(test)]

@@ -532,3 +532,20 @@ since it is level (the track plans spec, `docs/05-track-plans.md`, stage 1):
 | the same, four players | 25.0% ± 0.3 | 25.0% |
 
 Few games change: among these bots 2,175 of the 2,202 end at 450, mostly before brown.
+
+## Rivals beyond the leader
+
+The rivals part subtracted the best rival's score alone, so hurting a player who was not
+leading counted for nothing. `rivals_mean` gives that share of the part to the mean of the
+other rivals (`eval::rivals`), and the learned score's best rival likewise (the track plans
+spec, stage 2):
+
+| A, against copies of base | win | even |
+|---|---|---|
+| base,rivals_mean=0.125 | 36.7% ± 1.0 | 33.3% |
+| base,rivals_mean=0.25 | 36.7% ± 1.0 | 33.3% |
+| the same, seed 2 | 36.9% ± 0.9 | 33.3% |
+| the same, four players | 28.7% ± 0.9 | 25.0% |
+| base,rivals_mean=0.5 | 33.3% ± 1.0 | 33.3% |
+
+So `base` has `rivals_mean 0.25`.

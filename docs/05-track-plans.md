@@ -346,7 +346,8 @@ the human deals.
 
 1. **Saved tokens.** Settling against `base`. It is a fix: keep it if level or better, as
    the auction's settling was. Done: level, and kept.
-2. **Rivals beyond the leader.** `rivals_mean` of 0.25 and 0.5 against `base`.
+2. **Rivals beyond the leader.** `rivals_mean` of 0.25 and 0.5 against `base`. Done: 0.25
+   won 36.7% ± 1.0, and `base` has it.
 3. **The planner.** `lay_joining`, `plans.rs`, `why --plans`, cover and reliability, the
    blocks in `stats`, the cost in `botbench`. Fair-test reports stay byte-identical.
 4. **The plans part.** `plans` of 0.25, 0.5 and 1 against `base`, with the best
