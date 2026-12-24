@@ -187,3 +187,22 @@ saves little now. In one run over the positions of the D-train benchmarks, a lon
 8.6 µs on average to a lone 7's 6.7 µs, 47 to 19 µs at the 99th percentile. It is left as it is,
 since routing the D changes play and would need a fair test. In a profile of the slowest
 decision, routing now takes about as much time as walking graphs for legal moves.
+
+## At the end of step 2
+
+The bot benchmarks again at commit 4b2a7d2, after the auction policy, the cash rate and
+the D routing, with the machine busy (load about 13, from a Docker build): treat them as
+upper bounds. `botbench` over 11,814 positions of the human games, and `fairtest --a base
+--b base` timed:
+
+| Benchmark | Target | Now |
+|---|---|---|
+| Evaluation of one position, after a one-move change, mean | under 50 µs | 10.4 µs |
+| Bot decision at the start of an operating turn, slowest | under 100 ms | 103 ms |
+| Bot decision at the start of an operating turn, mean | | 3.7 ms |
+| Bot game, three players, start to finish (processor time) | under 2 s | 0.43 s |
+| Fair test, 2,202 games on 14 cores | under 5 minutes | 80 s |
+
+The slowest decision is at its target under load; on a quiet machine the D routing work
+measured 88 ms. The fair test's 147 s above was taken under other conditions: the same
+commit measured 74 s later.

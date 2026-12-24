@@ -808,6 +808,17 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
     v
 }
 
+/// Each player's own score, every part but rivals, weighted: who the evaluation thinks is
+/// ahead (`diagnose`).
+pub fn standing_totals(s: &State, w: &Weights, horizon: f64) -> [f64; MAX_PLAYERS] {
+    let st = standings(s, w, horizon);
+    let mut out = [0.0; MAX_PLAYERS];
+    for (p, x) in out.iter_mut().enumerate().take(s.n()) {
+        *x = (0..RIVALS).map(|i| w.parts[i] * st[p][i]).sum();
+    }
+    out
+}
+
 /// Player `me`'s score at `s`, with `horizon` from the search's root (`horizon`).
 pub fn evaluate(s: &State, me: usize, w: &Weights, horizon: f64) -> Score {
     let st = standings(s, w, horizon);

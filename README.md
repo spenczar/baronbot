@@ -38,6 +38,7 @@ meets the same deals. A gap smaller than about twice the ± figures is noise.
 
     target/release/fairtest --a base --b base,price=0      # one bot against copies of another
     target/release/why traces/human.txt.gz 273544 40 base  # what the bot weighed at a position
+    target/release/diagnose traces/human.txt.gz base       # foresight and agreement on human games
     target/release/stats traces/human.txt.gz bots.txt.gz   # how games go: pace, trains, pars...
 
 `docs/02-fair-test.md` explains the test; results go in `docs/fair-tests.md`. For `stats`,

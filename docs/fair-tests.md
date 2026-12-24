@@ -377,3 +377,49 @@ The evaluation was built and tested for one moment, the end of the bot's own tur
 unreliable a few turns on, so searching further mostly finds its mistakes. Look-ahead is
 parked until the evaluation is learned from outcomes and can judge any position
 (`docs/03-learned-evaluation.md`).
+
+## Diagnostics on human games
+
+`diagnose traces/human.txt.gz base`, on all 187 games, at commit 4b2a7d2.
+
+**Foresight:** at the start of every stock and operating round, how often the player the
+evaluation ranks first goes on to win. Ranking by worth alone is the floor; picking at
+random would be right about 29% of the time.
+
+| phase | rounds | worth alone | base |
+|---|---|---|---|
+| Yellow | 764 | 36.5% | 37.6% |
+| Green | 353 | 45.3% | 36.8% |
+| Blue | 269 | 46.8% | 48.7% |
+| Brown | 533 | 51.6% | 52.0% |
+| Red | 288 | 48.3% | 60.1% |
+| Gray | 290 | 51.7% | 61.4% |
+| Purple | 682 | 71.5% | 87.7% |
+| all | 3,179 | 50.8% | 55.8% |
+
+The evaluation beats worth alone from Red on, ties it through Brown, and does worse in
+Green, when companies are buying their first long trains and income guesses are most
+off. This is the number a learned evaluation has to beat (`docs/03-learned-evaluation.md`).
+
+**Agreement:** how often the bot's move is the move the person made, over 115,974
+decisions with a choice: 53.9%, and 55.4% over the eventual winners' 36,696. Passes, runs
+and payouts, where nearly everyone does the same thing, carry most of that. By kind:
+
+| decision | count | agreement |
+|---|---|---|
+| operating: run | 10,486 | 93.4% |
+| operating: pay | 8,874 | 94.4% |
+| operating: train from the depot | 3,561 | 81.9% |
+| operating: token | 3,593 | 51.7% |
+| stock: buy from the IPO | 9,168 | 43.1% |
+| stock: buy from the market | 3,408 | 44.8% |
+| auction: bid | 4,035 | 33.3% |
+| operating: lay | 15,357 | 18.8% |
+| operating: hold | 1,611 | 17.6% |
+| stock: sell | 3,002 | 10.3% |
+| stock: par | 1,183 | 5.5% |
+
+Pars, sales and withholding are where the bot and people part ways most: people par
+majors at 100 where the bot picks 95 (`stats`), sell when the bot holds, and withhold
+when the bot pays. Lays agree less than a fifth of the time, though many lays differ only
+in rotation or in which of two equal hexes.
