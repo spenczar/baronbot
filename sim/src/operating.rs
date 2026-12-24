@@ -625,6 +625,34 @@ impl State {
             })
     }
 
+    /// A tile and rotation company `c` could lay on hex `h` as its own lay, whoever's turn it
+    /// is, with track from side `from` to side `to`, or to a stop when `to` is None: the
+    /// checks the lays above make of each tile, with the company's track arriving at `from`.
+    /// What it costs, and whether the turn still allows a lay or an upgrade, is the caller's
+    /// to judge. The first in tile and rotation order, so plans are repeatable.
+    pub fn lay_joining(&self, c: usize, h: usize, from: u8, to: Option<u8>) -> Option<(usize, u8)> {
+        if self.blocked_hex(h, Ent::Corp(c)) {
+            return None;
+        }
+        let joins = crate::map::joins_table();
+        for t in self.potential_tiles(h) {
+            for r in 0..6 {
+                let j = joins[t * 6 + r as usize];
+                let joined = match to {
+                    Some(b) => j.sides & (1 << (from * 6 + b)) != 0,
+                    None => j.stops & (1 << from) != 0,
+                };
+                if joined
+                    && self.track_rotation_ok(c, h, t, r, 1 << from)
+                    && self.track_kept(h, t, r)
+                {
+                    return Some((t, r));
+                }
+            }
+        }
+        None
+    }
+
     fn token_moves(&self, c: usize, can: u32, buf: &mut Vec<Move>) {
         if can & A_TOKEN == 0 {
             return;

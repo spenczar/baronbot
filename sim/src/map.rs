@@ -121,3 +121,56 @@ pub fn city_town_edges(t: usize, rotation: u8) -> Vec<(u8, u8)> {
     }
     out
 }
+
+/// What a tile's track joins at one rotation, for planning track that is not yet laid.
+#[derive(Clone, Copy, Default)]
+pub struct Joins {
+    /// pairs of edges joined by a path, or by two paths through one city or town, a bit at
+    /// `a * 6 + b` for each way round
+    pub sides: u64,
+    /// edges with a path to a city, town or offboard, a bit each
+    pub stops: u8,
+}
+
+/// `Joins` for every tile at every rotation, at `tile * 6 + rotation`.
+pub fn joins_table() -> &'static [Joins] {
+    static TABLE: std::sync::OnceLock<Vec<Joins>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut v = Vec::with_capacity(TILES.len() * 6);
+        for t in 0..TILES.len() {
+            for r in 0..6 {
+                let mut j = Joins::default();
+                // by node, the edges with a path to it; offboards end routes
+                let mut at: Vec<(u8, u8)> = Vec::new();
+                for (a, b) in paths(t, r) {
+                    let pair = |x: u8, y: u8| 1u64 << (x * 6 + y) | 1u64 << (y * 6 + x);
+                    match (is_edge(a), is_edge(b)) {
+                        (true, true) => j.sides |= pair(a, b),
+                        (true, false) | (false, true) => {
+                            let (e, n) = if is_edge(a) { (a, b) } else { (b, a) };
+                            j.stops |= 1 << e;
+                            if n < OFFBOARD {
+                                match at.iter_mut().find(|x| x.0 == n) {
+                                    Some(x) => x.1 |= 1 << e,
+                                    None => at.push((n, 1 << e)),
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for &(_, m) in &at {
+                    for x in 0..6u8 {
+                        for y in 0..6u8 {
+                            if x != y && m & (1 << x) != 0 && m & (1 << y) != 0 {
+                                j.sides |= 1u64 << (x * 6 + y);
+                            }
+                        }
+                    }
+                }
+                v.push(j);
+            }
+        }
+        v
+    })
+}

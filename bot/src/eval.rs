@@ -14,16 +14,18 @@ use sim::{
 };
 
 use crate::net;
+use crate::plans::{self, Plans};
 use crate::rng::mix;
 
 /// The parts of the evaluation, in the order they are built.
-pub const PARTS: [&str; 7] = [
+pub const PARTS: [&str; 8] = [
     "worth",
     "income",
     "train_life",
     "price",
     "growth",
     "frontier",
+    "plans",
     "rivals",
 ];
 pub const WORTH: usize = 0;
@@ -32,7 +34,9 @@ pub const TRAIN_LIFE: usize = 2;
 pub const PRICE: usize = 3;
 pub const GROWTH: usize = 4;
 pub const FRONTIER: usize = 5;
-pub const RIVALS: usize = 6;
+pub const PLANS: usize = 6;
+/// last, since a player's own score is the parts before it
+pub const RIVALS: usize = 7;
 pub const NPARTS: usize = PARTS.len();
 /// A score's slots: the parts, then a learned model's (`Weights::model`).
 pub const SCORE_NAMES: [&str; NPARTS + 1] = [
@@ -42,18 +46,20 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
     "price",
     "growth",
     "frontier",
+    "plans",
     "rivals",
     "model",
 ];
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 5] = [
+pub const SETTINGS: [&str; 6] = [
     "pay_rate",
     "train_rate",
     "cash_rate",
     "bid_rate",
     "rivals_mean",
+    "plan_lays",
 ];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
@@ -68,7 +74,9 @@ pub const BID_RATE: usize = 3;
 /// how much of the rivals part is the mean of the rivals other than the best, so that hurting
 /// one who is not leading counts too (`rivals`)
 pub const RIVALS_MEAN: usize = 4;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0];
+/// the most lays a track plan holds (`plans`)
+pub const PLAN_LAYS: usize = 5;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -187,14 +195,29 @@ pub fn horizon(root: &State, w: &Weights) -> f64 {
 }
 
 /// What a search's evaluations take from its root position, so that one turn's moves cannot
-/// change how every position is judged: the operating rounds left (`horizon`), and a
-/// model's part weights, which its gate sets from the root's game. A gate read at each
-/// position was fooled as the depot's horizon was: a bot behind made the game look young,
-/// so that the model doubted everyone's lead, by running its trains for nothing.
+/// change how every position is judged: the operating rounds left (`horizon`), a model's
+/// part weights, which its gate sets from the root's game, and every company's track plans.
+/// A gate read at each position was fooled as the depot's horizon was: a bot behind made the
+/// game look young, so that the model doubted everyone's lead, by running its trains for
+/// nothing. Plans found again at each position would let a cut plan give way to the next, so
+/// that no block showed (docs/05-track-plans.md, "Judged from the root").
 #[derive(Clone, Copy, Debug)]
 pub struct Root {
     pub horizon: f64,
     pub weights: [f32; NPARTS],
+    /// found only when the plans part is on
+    pub plans: [Plans; NCORPS],
+}
+
+impl Root {
+    /// A root with only a horizon, for judging positions outside a search.
+    pub fn bare(horizon: f64) -> Root {
+        Root {
+            horizon,
+            weights: [0.0; NPARTS],
+            plans: [Plans::EMPTY; NCORPS],
+        }
+    }
 }
 
 pub fn root(s: &State, w: &Weights) -> Root {
@@ -204,7 +227,16 @@ pub fn root(s: &State, w: &Weights) -> Root {
     } else {
         [0.0; NPARTS]
     };
-    Root { horizon, weights }
+    let plans = if w.parts[PLANS] != 0.0 {
+        plans::find_all(s, w.settings[PLAN_LAYS] as usize, horizon)
+    } else {
+        [Plans::EMPTY; NCORPS]
+    };
+    Root {
+        horizon,
+        weights,
+        plans,
+    }
 }
 
 /// The rest of the game as a position pictures it: how many operating rounds are left, and
@@ -534,10 +566,12 @@ struct Outlook {
     growth: [f64; NCORPS],
     /// per 10% share, what its loose track points at (`frontier`)
     frontier: [f64; NCORPS],
+    /// per 10% share, what its best track plan is worth (`plans`)
+    plans: [f64; NCORPS],
 }
 
-/// `ors` is how many operating rounds are left (`future`).
-fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
+/// `ors` is how many operating rounds are left (`future`); `plans` the root's.
+fn outlook(s: &State, w: &Weights, ors: f64, plans: &[Plans; NCORPS]) -> Outlook {
     let rate = w.settings[TRAIN_RATE];
     let pay = w.settings[PAY_RATE];
     let mut map = Map::new(s);
@@ -547,6 +581,7 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
     let mut shortfall = [0.0; NCORPS];
     let mut growth = [0.0; NCORPS];
     let mut frontier = [0.0; NCORPS];
+    let mut plan = [0.0; NCORPS];
     for c in 0..NCORPS {
         let k = &s.corps[c];
         if !k.ipoed {
@@ -587,6 +622,13 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
         }
         if earning && w.parts[FRONTIER] != 0.0 {
             frontier[c] = loose_ends(s, c, left) * pay / 10.0 * floating;
+        }
+        if earning && w.parts[PLANS] != 0.0 {
+            let building_over = s.round == Round::Operating
+                && s.operator() == c
+                && !done_this_round(s, c)
+                && s.turn_of().1 != "track";
+            plan[c] = plans::value(s, map.key, c, &plans[c], left, pay, building_over) / 10.0;
         }
         if earning && w.parts[TRAIN_LIFE] != 0.0 {
             let (lasting, owed) = train_life(s, &mut map, c, left, rate, pay);
@@ -641,6 +683,7 @@ fn outlook(s: &State, w: &Weights, ors: f64) -> Outlook {
         private,
         growth,
         frontier,
+        plans: plan,
     }
 }
 
@@ -707,9 +750,9 @@ fn loose_ends(s: &State, c: usize, left: f64) -> f64 {
 }
 
 /// The outlook, company by company, for reading by eye (`why --outlook`).
-pub fn outlook_lines(s: &State, w: &Weights, horizon: f64) -> Vec<String> {
-    let f = future(s, w, horizon);
-    let o = outlook(s, w, f.ors);
+pub fn outlook_lines(s: &State, w: &Weights, root: &Root) -> Vec<String> {
+    let f = future(s, w, root.horizon);
+    let o = outlook(s, w, f.ors, &root.plans);
     let mut out = vec![format!("operating rounds left {:.1}", f.ors)];
     for c in 0..NCORPS {
         let k = &s.corps[c];
@@ -721,7 +764,7 @@ pub fn outlook_lines(s: &State, w: &Weights, horizon: f64) -> Vec<String> {
             .map(|&t| sim::data::TRAIN_NAMES[t as usize])
             .collect();
         out.push(format!(
-            "{:>6} cash {:>5} trains {:<12} per share {:>7.1} rust {:>7.1} debt {:>6.1} growth {:>6.1} frontier {:>6.1} price {:>4} to {:>4}",
+            "{:>6} cash {:>5} trains {:<12} per share {:>7.1} rust {:>7.1} debt {:>6.1} growth {:>6.1} frontier {:>6.1} plans {:>6.1} price {:>4} to {:>4}",
             sim::data::CORP_NAMES[c],
             k.cash,
             trains.join(","),
@@ -730,6 +773,7 @@ pub fn outlook_lines(s: &State, w: &Weights, horizon: f64) -> Vec<String> {
             o.debt[c],
             o.growth[c],
             o.frontier[c],
+            o.plans[c],
             if k.has_price { s.price(c) } else { 0 },
             f.prices[c]
         ));
@@ -812,7 +856,8 @@ fn on_sale_at(s: &State, when: f64, rate: f64) -> usize {
 pub fn private_values(s: &State, w: &Weights, horizon: f64) -> [f64; NCOMPANIES] {
     let mut v = [0.0; NCOMPANIES];
     let f = future(s, w, horizon);
-    let o = outlook(s, w, f.ors);
+    // nothing has floated in the auction, so nothing has plans
+    let o = outlook(s, w, f.ors, &[Plans::EMPTY; NCORPS]);
     let later = 1.0 - 1.0 / (1.0 + w.settings[CASH_RATE]);
     for (co, x) in v.iter_mut().enumerate() {
         let face = COMPANY_VALUE[co] as f64;
@@ -850,8 +895,9 @@ fn certificate_to_come(s: &State, o: &Outlook, co: usize) -> f64 {
     2.0 * (PAR_GUESS + o.per_share[major as usize])
 }
 
-/// Each player's unweighted part values. A finished game counts actual worth only.
-fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYERS] {
+/// Each player's unweighted part values, judged from `root`. A finished game counts actual
+/// worth only.
+fn standings(s: &State, w: &Weights, root: &Root) -> [[f64; NPARTS]; MAX_PLAYERS] {
     let mut v = [[0.0; NPARTS]; MAX_PLAYERS];
     for (p, row) in v.iter_mut().enumerate().take(s.n()) {
         row[WORTH] = s.worth(p) as f64;
@@ -859,8 +905,8 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
     if s.over() || w.parts[1..].iter().all(|&x| x == 0.0) {
         return v;
     }
-    let f = future(s, w, horizon);
-    let o = outlook(s, w, f.ors);
+    let f = future(s, w, root.horizon);
+    let o = outlook(s, w, f.ors, &root.plans);
     // every part below asks for each holding
     let mut shares = [[0.0; NCORPS]; MAX_PLAYERS];
     for (p, row) in shares.iter_mut().enumerate().take(s.n()) {
@@ -908,6 +954,7 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
         row[PRICE] = rise;
         row[GROWTH] = (0..NCORPS).map(|c| shares[c] * o.growth[c]).sum();
         row[FRONTIER] = (0..NCORPS).map(|c| shares[c] * o.frontier[c]).sum();
+        row[PLANS] = (0..NCORPS).map(|c| shares[c] * o.plans[c]).sum();
     }
     if s.round == Round::Auction {
         for co in 0..NCOMPANIES {
@@ -925,13 +972,13 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
 /// Each player's unweighted value for every part the weights turn on, rivals aside: the
 /// hand-made evaluation's inputs to a learned one (`features`).
 pub fn part_values(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYERS] {
-    standings(s, w, horizon)
+    standings(s, w, &Root::bare(horizon))
 }
 
 /// Each player's own score, every part but rivals, weighted: who the evaluation thinks is
 /// ahead (`diagnose`).
 pub fn standing_totals(s: &State, w: &Weights, horizon: f64) -> [f64; MAX_PLAYERS] {
-    let st = standings(s, w, horizon);
+    let st = standings(s, w, &Root::bare(horizon));
     let mut out = [0.0; MAX_PLAYERS];
     for (p, x) in out.iter_mut().enumerate().take(s.n()) {
         *x = (0..RIVALS).map(|i| w.parts[i] * st[p][i]).sum();
@@ -949,14 +996,13 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
     {
         return evaluate(&t, me, w, root);
     }
-    let horizon = root.horizon;
     if w.model != 0 {
         let shares = net::get(w.model).shares(s, root);
         let mut out = Score::default();
         out.0[MODEL] = 1000.0 * (shares[me] - rivals(s.n(), me, w, |p| shares[p]));
         return out;
     }
-    let st = standings(s, w, horizon);
+    let st = standings(s, w, root);
     let own = |p: usize| -> f64 { (0..RIVALS).map(|i| w.parts[i] * st[p][i]).sum() };
     let mut out = Score::default();
     for i in 0..RIVALS {

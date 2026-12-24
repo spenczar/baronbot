@@ -15,6 +15,7 @@ mod stock;
 mod text;
 mod track;
 
+pub use graph::{CONNECTED, Graph};
 pub use moves::{Kind, Move};
 pub use operating::Ent;
 pub use router::Routes;

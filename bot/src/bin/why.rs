@@ -2,11 +2,13 @@
 //! best first, with each score broken down by part.
 //!     cargo run --release -p bot --bin why -- traces/human.txt.gz 273544 40 base
 //! Options after the bot: --top N lines (default 12); --outlook shows, after each line, the
-//! company-by-company outlook its last position was scored on.
+//! company-by-company outlook its last position was scored on; --plans shows each company's
+//! track plans at the position (docs/05-track-plans.md) and stops there.
 
 use std::path::Path;
 
-use bot::eval::{MODEL, PARTS, SCORE_NAMES, horizon, outlook_lines};
+use bot::eval::{MODEL, PARTS, SCORE_NAMES, horizon, outlook_lines, root};
+use bot::plans::{describe, find};
 use bot::player::{Brain, Player, decider, decision_rng};
 use bot::search::{look_ahead, search};
 use bot::starts::read_trace;
@@ -26,6 +28,7 @@ fn main() {
     let player = Player::parse(&args[3]).unwrap_or_else(|e| fail(&e));
     let mut top = 12;
     let mut show_outlook = false;
+    let mut show_plans = false;
     let mut rest = args[4..].iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
@@ -36,6 +39,7 @@ fn main() {
                     .unwrap_or_else(|| fail("--top needs a number"))
             }
             "--outlook" => show_outlook = true,
+            "--plans" => show_plans = true,
             _ => fail(&format!("unknown option {a}")),
         }
     }
@@ -62,6 +66,20 @@ fn main() {
     );
     if let Some(mv) = g.moves.get(at) {
         println!("played in the trace: {mv}");
+    }
+    if show_plans {
+        let rounds = horizon(&s, &bot.weights);
+        for c in 0..sim::NCORPS {
+            let plans = find(&s, c, 4, rounds);
+            if plans.n == 0 {
+                continue;
+            }
+            println!("{}:", sim::data::CORP_NAMES[c]);
+            for x in describe(&s, c, &plans) {
+                println!("  {x}");
+            }
+        }
+        return;
     }
     // seed 0, as a deal would give its first game
     let mut rng = decision_rng(0, at, player.salt);
@@ -110,7 +128,7 @@ fn main() {
             for &m in l.moves() {
                 end.apply(m);
             }
-            for x in outlook_lines(&end, &bot.weights, horizon(&s, &bot.weights)) {
+            for x in outlook_lines(&end, &bot.weights, &root(&s, &bot.weights)) {
                 println!("{:>12}{x}", "");
             }
         }

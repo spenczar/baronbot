@@ -4,6 +4,13 @@
 //! evaluation ranks first goes on to win, by phase. Ranking by worth alone is the floor.
 //! Agreement: how often each bot's move is the move the person made, over every decision
 //! with a choice, by kind, and for the eventual winner's moves alone.
+//!     target/release/diagnose traces/human.txt.gz --plans
+//! Track plans instead (docs/05-track-plans.md, "Checking plans"). Cover: of people's lays,
+//! the share on a hex of one of the company's plans, beside the share of the hexes it could
+//! lay on that its plans name; of their tokens, the share in a city on the way of any
+//! company's plans. Reliability: of each company's best plan at the start of an operating
+//! round, how often it was built in the rounds it gave itself, and its run then against the
+//! plan's.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,10 +18,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bot::eval::{horizon, standing_totals};
+use bot::plans::{Plan, find, find_all, planning_trains, progress, rounds_to_finish};
 use bot::player::{Brain, Player, choose, decider, decision_rng};
 use bot::starts::{TraceGame, read_trace};
 use sim::data::PHASE_NAMES;
-use sim::{MAX_PLAYERS, Move, Round, State};
+use sim::{Ent, Kind, MAX_PLAYERS, Move, NCORPS, Round, Routes, State};
 
 /// Hits and tries, by a label.
 type Tally = BTreeMap<String, (f64, usize)>;
@@ -51,12 +59,134 @@ fn credit(scores: &[f64], won: &[usize]) -> f64 {
     top.iter().filter(|p| won.contains(p)).count() as f64 / top.len() as f64
 }
 
+/// The most lays a plan holds in these diagnostics: two rounds of track.
+const PLAN_LAYS: usize = 4;
+
+/// Cover and reliability of track plans on every game (the module's comment).
+fn check_plans(games: &[TraceGame]) {
+    let w = bot::eval::Weights::parse("worth 1").unwrap();
+    let next = AtomicUsize::new(0);
+    let total = Mutex::new(Tally::new());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| {
+                loop {
+                    let gi = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(g) = games.get(gi) else { break };
+                    let mut t = Tally::new();
+                    let mut s = State::new(&g.setup);
+                    let mut all = Vec::new();
+                    let mut last = None;
+                    // best plans found at a round's start: company, plan, the round it should
+                    // be built by
+                    let mut pending: Vec<(usize, Plan, u32)> = Vec::new();
+                    let mut ors = 0u32;
+                    for mv in &g.moves {
+                        let m = Move::parse(mv).unwrap();
+                        let round = (s.round, s.turn, s.round_num);
+                        if s.round == Round::Operating && last != Some(round) {
+                            ors += 1;
+                            pending.retain(|&(c, p, by)| {
+                                let g = progress(&s, &p);
+                                if g.to_do == 0 && !g.cut {
+                                    add(&mut t, "reliability: built in time", 1.0);
+                                    let (k, n) = planning_trains(&s, c);
+                                    let ran = Routes::new(&s).revenue(c, &k[..n]) as f64;
+                                    let e = t
+                                        .entry("reliability: run once built, per plan's".into())
+                                        .or_default();
+                                    e.0 += ran / p.run.max(1.0);
+                                    e.1 += 1;
+                                    false
+                                } else if g.cut || ors > by {
+                                    add(&mut t, "reliability: built in time", 0.0);
+                                    false
+                                } else {
+                                    true
+                                }
+                            });
+                            let h = horizon(&s, &w);
+                            for c in 0..NCORPS {
+                                let plans = find(&s, c, PLAN_LAYS, h);
+                                if let Some(p) = plans.list().first()
+                                    && !pending.iter().any(|x| x.0 == c)
+                                {
+                                    let by = ors + rounds_to_finish(&progress(&s, p)) as u32;
+                                    pending.push((c, *p, by));
+                                }
+                            }
+                        }
+                        last = Some(round);
+                        let phase = PHASE_NAMES[s.phase as usize];
+                        let c = s.operator();
+                        let own = s.round == Round::Operating && s.turn_of().0 == Ent::Corp(c);
+                        if own && m.kind() == Kind::Lay && s.turn_of().1 == "track" {
+                            let plans = find(&s, c, PLAN_LAYS, horizon(&s, &w));
+                            let named: Vec<u8> = plans
+                                .list()
+                                .iter()
+                                .flat_map(|p| p.lays().iter().map(|l| l.hex))
+                                .collect();
+                            all.clear();
+                            s.legal(&mut all);
+                            let mut hexes: Vec<u8> = all
+                                .iter()
+                                .filter(|x| x.kind() == Kind::Lay)
+                                .map(|x| x.c())
+                                .collect();
+                            hexes.sort();
+                            hexes.dedup();
+                            let hit = named.contains(&m.c());
+                            let share = hexes.iter().filter(|h| named.contains(h)).count() as f64
+                                / hexes.len().max(1) as f64;
+                            let kind = if s.is_white(m.c() as usize) {
+                                "white"
+                            } else {
+                                "upgrades"
+                            };
+                            add(&mut t, &format!("cover: lays, {kind}"), hit as u8 as f64);
+                            for k in [phase, "all"] {
+                                add(&mut t, &format!("cover: lays, {k}"), hit as u8 as f64);
+                                let e = t.entry(format!("cover: hexes named, {k}")).or_default();
+                                e.0 += share;
+                                e.1 += 1;
+                            }
+                        }
+                        if own && m.kind() == Kind::Token && s.turn_of().1 == "token" {
+                            let all_plans = find_all(&s, PLAN_LAYS, horizon(&s, &w));
+                            let on_way = all_plans.iter().any(|ps| {
+                                ps.list().iter().any(|p| {
+                                    p.target == m.a() || p.lays().iter().any(|l| l.hex == m.a())
+                                })
+                            });
+                            add(&mut t, "cover: tokens on a plan's way", on_way as u8 as f64);
+                        }
+                        s.apply(m);
+                    }
+                    merge(&mut total.lock().unwrap(), t);
+                }
+            });
+        }
+    });
+    let total = total.into_inner().unwrap();
+    println!("{} games", games.len());
+    for (k, (h, n)) in &total {
+        println!("{k:<48}{:>7.1}% ({n})", 100.0 * h / *n as f64);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(path) = args.first() else {
-        eprintln!("usage: diagnose TRACE [BOT...]");
+        eprintln!("usage: diagnose TRACE [BOT...] | diagnose TRACE --plans");
         std::process::exit(2);
     };
+    if args.get(1).is_some_and(|a| a == "--plans") {
+        let games = read_trace(Path::new(path)).unwrap_or_else(|e| panic!("{e}"));
+        check_plans(&games);
+        return;
+    }
     let specs: Vec<String> = if args.len() > 1 {
         args[1..].to_vec()
     } else {
