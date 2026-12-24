@@ -495,6 +495,23 @@ as base's horizon already does, put the gate's weights out of the bot's reach an
 2.4 points. What else a model can be fooled by, only games that punish it can teach, which
 is stage C.
 
+**Stage C, generation 0** (`learn/generation.sh`), on a frozen copy of base with price,
+the auction's income, settling and `rivals_mean` but not plans (`data/base.txt`): 120,000
+games of its self-play, and c0 trained on them with a gate and a residual network. It
+foresees better than base, 58.0% against 54.5% on the held-out human games and 60.9%
+against 56.9% on held-out self-play, and plays far worse, bidding like base:
+
+| A, against copies of the frozen base | win | even |
+|---|---|---|
+| c0 | 2.2% ± 0.3 | 33.3% |
+| c0 judging the stock rounds only (`model_rounds=1`) | 1.0% ± 0.2 | 33.3% |
+| c0 judging the operating rounds only (`model_rounds=2`) | 33.0% ± 1.0 | 33.3% |
+| c0 from the games of the base before price, bidding like base | 9.9% ± 0.7 | 33.3% |
+
+Its blunders are in the stock rounds. In the first, with cash to spend, it rates passing
+above every share, where base buys at once and so its games hardly show what an idle
+first stock round costs. Generation 1 plays c0 against base so that they do.
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned

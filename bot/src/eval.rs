@@ -53,13 +53,14 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 6] = [
+pub const SETTINGS: [&str; 7] = [
     "pay_rate",
     "train_rate",
     "cash_rate",
     "bid_rate",
     "rivals_mean",
     "plan_lays",
+    "model_rounds",
 ];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
@@ -76,7 +77,10 @@ pub const BID_RATE: usize = 3;
 pub const RIVALS_MEAN: usize = 4;
 /// the most lays a track plan holds (`plans`)
 pub const PLAN_LAYS: usize = 5;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0];
+/// which rounds a model judges, for finding where it goes wrong: 1 the stock rounds, 2 the
+/// operating rounds, 3 both; the hand-made parts judge the others
+pub const MODEL_ROUNDS: usize = 6;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -207,6 +211,8 @@ pub struct Root {
     pub weights: [f32; NPARTS],
     /// found only when the plans part is on
     pub plans: [Plans; NCORPS],
+    /// a model judges this search (`model_rounds`)
+    pub model: bool,
 }
 
 impl Root {
@@ -216,6 +222,7 @@ impl Root {
             horizon,
             weights: [0.0; NPARTS],
             plans: [Plans::EMPTY; NCORPS],
+            model: false,
         }
     }
 }
@@ -232,10 +239,18 @@ pub fn root(s: &State, w: &Weights) -> Root {
     } else {
         [Plans::EMPTY; NCORPS]
     };
+    let mask = w.settings[MODEL_ROUNDS] as u32;
+    let model = w.model != 0
+        && match s.round {
+            Round::Stock => mask & 1 != 0,
+            Round::Operating => mask & 2 != 0,
+            Round::Auction => true,
+        };
     Root {
         horizon,
         weights,
         plans,
+        model,
     }
 }
 
@@ -996,7 +1011,7 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
     {
         return evaluate(&t, me, w, root);
     }
-    if w.model != 0 {
+    if root.model {
         let shares = net::get(w.model).shares(s, root);
         let mut out = Score::default();
         out.0[MODEL] = 1000.0 * (shares[me] - rivals(s.n(), me, w, |p| shares[p]));
