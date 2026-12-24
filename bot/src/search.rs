@@ -3,7 +3,7 @@
 use sim::{Move, Round, State};
 
 use crate::eval::{Score, Weights, evaluate, horizon};
-use crate::player::{decider, playable};
+use crate::player::{self, Brain, Player, decider, playable};
 use crate::rng::Rng;
 
 /// Lines stop here even if the turn has not ended.
@@ -18,6 +18,13 @@ pub struct Bot {
     pub beam: usize,
     /// each complete turn's score is multiplied by 1 ± noise
     pub noise: f64,
+    /// turns played out after each of the best complete turns before it is judged; 0 for
+    /// none (docs/03-look-ahead.md)
+    pub ahead: usize,
+    /// how many of the best complete turns are played out
+    pub lines: usize,
+    /// the beam the replies search with
+    pub reply_beam: usize,
 }
 
 /// Who is deciding, and in which turn. A turn lasts while this stays the same: the same
@@ -168,5 +175,75 @@ pub fn choose(s: &State, legal: &[Move], bot: &Bot, rng: &mut Rng) -> Move {
     if legal.len() == 1 && !legal[0].ranged() {
         return legal[0];
     }
-    search(s, bot, rng)[0].moves[0]
+    let lines = search(s, bot, rng);
+    if bot.ahead == 0 {
+        return lines[0].moves[0];
+    }
+    look_ahead(s, lines, bot, rng)[0].0.moves[0]
+}
+
+/// The best `lines` complete turns, re-scored by where `ahead` more turns leave the bot, best
+/// first, each with the replies played, then the rest as the turn search scored them
+/// (docs/03-look-ahead.md). Every turn after the bot's is played by the reply bot: the same
+/// weights at beam 1, with no look-ahead of its own, choosing as a player does, so each
+/// entity chases its own decider's score.
+pub fn look_ahead(s: &State, lines: Vec<Line>, bot: &Bot, rng: &mut Rng) -> Vec<(Line, Vec<Move>)> {
+    let mut lines: Vec<(Line, Vec<Move>)> = lines.into_iter().map(|l| (l, Vec::new())).collect();
+    let me = decider(s);
+    let root_horizon = horizon(s, &bot.weights);
+    let reply = Player {
+        brain: Brain::Bot(Bot {
+            beam: bot.reply_beam,
+            ahead: 0,
+            ..bot.clone()
+        }),
+        salt: 0,
+    };
+    let n = bot.lines.clamp(1, lines.len());
+    let mut all = Vec::new();
+    for (line, played) in &mut lines[..n] {
+        // drawn whatever happens below, so each line's replies have their own numbers
+        let mut replies = Rng::new(rng.next_u64());
+        let mut st = *s;
+        let mut ors_done = 0;
+        for &m in &line.moves[..line.len] {
+            step(&mut st, m, &mut ors_done);
+        }
+        // a line the turn search cut short finishes its turn as the first of these
+        let mut turns = 0;
+        let mut last = turn_key(&st);
+        while !st.over() && turns < bot.ahead {
+            all.clear();
+            st.legal(&mut all);
+            if all.is_empty() {
+                break;
+            }
+            let m = player::choose(&st, &all, &reply, &mut replies);
+            played.push(m);
+            step(&mut st, m, &mut ors_done);
+            let now = turn_key(&st);
+            if now != last {
+                turns += 1;
+                last = now;
+            }
+        }
+        // time spent in the replies counts, and leaves at different depths compare fairly
+        let h = (root_horizon - ors_done as f64).max(0.0);
+        line.score = evaluate(&st, me, &bot.weights, h);
+        line.value = line.score.total();
+        if bot.noise != 0.0 {
+            line.value *= 1.0 + bot.noise * (2.0 * rng.float() - 1.0);
+        }
+    }
+    lines[..n].sort_by(|a, b| b.0.value.total_cmp(&a.0.value));
+    lines
+}
+
+/// Plays a move, counting an operating round as finished once its round or number changes.
+fn step(st: &mut State, m: Move, ors_done: &mut usize) {
+    let before = (st.round, st.turn, st.round_num);
+    st.apply(m);
+    if before.0 == Round::Operating && (st.round, st.turn, st.round_num) != before {
+        *ors_done += 1;
+    }
 }

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use bot::eval::{PARTS, horizon, outlook_lines};
 use bot::player::{Brain, Player, decider, decision_rng};
-use bot::search::search;
+use bot::search::{look_ahead, search};
 use bot::starts::read_trace;
 
 fn fail(msg: &str) -> ! {
@@ -67,12 +67,22 @@ fn main() {
     let mut rng = decision_rng(0, at, player.salt);
     let lines = search(&s, bot, &mut rng);
     println!("{} complete turns scored; best first", lines.len());
+    let lines = if bot.ahead > 0 {
+        println!(
+            "the best {} played out {} turns, then scored there",
+            bot.lines.clamp(1, lines.len()),
+            bot.ahead
+        );
+        look_ahead(&s, lines, bot, &mut rng)
+    } else {
+        lines.into_iter().map(|l| (l, Vec::new())).collect()
+    };
     let used: Vec<usize> = (0..PARTS.len())
         .filter(|&i| bot.weights.parts[i] != 0.0)
         .collect();
     let head: Vec<String> = used.iter().map(|&i| format!("{:>10}", PARTS[i])).collect();
     println!("{:>10} {}  moves", "value", head.join(" "));
-    for l in lines.iter().take(top) {
+    for (l, replies) in lines.iter().take(top) {
         let parts: Vec<String> = used
             .iter()
             .map(|&i| format!("{:>10.1}", l.score.0[i]))
@@ -84,6 +94,10 @@ fn main() {
             parts.join(" "),
             moves.join("; ")
         );
+        if !replies.is_empty() {
+            let r: Vec<String> = replies.iter().map(|m| m.to_string()).collect();
+            println!("{:>12}then: {}", "", r.join("; "));
+        }
         if show_outlook {
             let mut end = s;
             for &m in l.moves() {

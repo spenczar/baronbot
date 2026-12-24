@@ -348,3 +348,32 @@ the same revenue by operating round, the same lays and tokens. The bots lay abou
 tiles per operating round as people do; where their revenue falls behind, from the
 eighth round on, people are running 7 and D trains, which the bots, ending at 450 two
 games in three, mostly never reach.
+
+## Look-ahead
+
+The best four complete turns, each played out `ahead` more turns by a reply bot (the same
+weights at beam 1, choosing as a player does), then scored where they leave the bot
+(`docs/04-look-ahead.md`). Against base (commit 9bd8102 dirty):
+
+| one bot | deals | win | time |
+|---|---|---|---|
+| ahead=2 | 734 | 26.5% ± 0.9 | 296 s |
+| ahead=4 | 734 | 21.6% ± 0.9 | 469 s |
+| ahead=8 | 734 | 24.5% ± 0.9 | 755 s |
+| ahead=2, replies at beam 4 | 200 | 27.7% ± 1.7 | |
+| ahead=2, scored with the root's horizon | 200 | 27.0% ± 1.8 | |
+| ahead=2, four replies averaged, reply noise 0.05 | 200 | 28.7% ± 1.8 | |
+| ahead=2, halfway from the turn's score | 200 | 33.7% ± 1.8 | |
+
+It loses at every depth, and a stronger reply bot, the root's horizon, or averaging do not
+save it; moving only halfway from the turn's score toward the played-out one is level.
+It changes a lot: with every seat looking ahead on the human deals, games end at 450 22%
+of the time rather than 67%, players buy twice as many shares each stock round, and
+bankruptcies end a quarter of games instead of 6%. It changed the choice in a third of
+stock sales and most pars. Where it did, the choice hung on which share a reply happened
+to sell, which flips on small differences between lines.
+
+The evaluation was built and tested for one moment, the end of the bot's own turn, and is
+unreliable a few turns on, so searching further mostly finds its mistakes. Look-ahead is
+parked until the evaluation is learned from outcomes and can judge any position
+(`docs/03-learned-evaluation.md`).
