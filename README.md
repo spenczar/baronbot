@@ -25,6 +25,31 @@ each tile there would do for the company's run, `undo` steps back, `go SR10` let
 play forward, and `save FILE` keeps the branch, which `play FILE` picks up again. Type
 `help` for the rest. `--bot` picks the bot, as `fairtest` names them.
 
+## Play in the site's UI
+
+The bots can also sit at a game on a copy of 18xx.games running on this machine, while you
+play in the site's own UI. It needs Docker. Clone the site at the commit the simulator
+follows, outside this repository, and start it; on Apple Silicon use the amd64 images, as
+the site's `DEVELOPMENT.md` says, or bundler compiles V8 from source:
+
+    git clone https://github.com/tobymao/18xx ../18xx-local && cd ../18xx-local
+    git checkout 030f6adc35e6345840bc9af30e905ff031a29e60
+    make dev_link data_dir && ln -s .rerun.amd64 .rerun
+    DEV_DOCKERFILE=Dockerfile.amd64 docker compose up -d --build rack   # http://localhost:9292
+
+Then, from here, make a game with you and two bots and leave the bridge running while you
+play:
+
+    target/release/bridge new --you NAME --password PW
+
+It makes your account and the bots' (Bot1, Bot2...), since the local site sends no sign-up
+emails, then creates the game with auto-routing on, starts it and prints its address; log
+in there as NAME. `--players 4` seats three bots, `--seed N` picks the deal and `--bot` the
+bot, as `fairtest` names them. `bridge play GAME` takes up the bot seats of a game already
+started, and `bridge new --players 3` seats only bots. Bots run their trains with the
+site's own auto-router. If the site and the simulator disagree about a move, the bridge
+stops and says where.
+
 ## Compare plans
 
     target/release/whatif games/278947.json --at SR10/C --games 40 \
@@ -62,7 +87,7 @@ and `whatif` open them directly. To add them to the human-game traces, see
 | `sim/examples/` | `import` and `retrace` for traces, `show` for one position, `bench` |
 | `bot/src/search.rs`, `eval.rs` | The bot: a beam search over a whole turn, scored by a hand-built evaluation |
 | `bot/src/fair.rs` | The fair test |
-| `bot/src/bin/` | `play`, `whatif`, `fairtest`, `why`, `stats` |
+| `bot/src/bin/` | `play`, `whatif`, `fairtest`, `why`, `stats`, and `bridge` for the site's UI |
 | `traces/` | Regression games: a fingerprint of every position |
 
 ## Limits
