@@ -4,9 +4,10 @@ A lab for the board game 1894: replay finished games, play from any position, co
 and train bots. The aim is a strong sparring partner. `README.md` covers the tools and the
 road map.
 
-**Current step:** a fair test: a harness that measures one bot against another, and a first
-Rust bot for it to measure. Read `docs/02-fair-test.md` before writing any code. Work on that
-step only. Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tests passing.
+**Current step:** a learned evaluation (`docs/03-learned-evaluation.md`), starting with
+the last of step 2, the fair test (`docs/02-fair-test.md`): its diagnostics on human games
+and its benchmarks. Read both specs before writing any code, and work on this step only.
+Step 1, the simulator (`docs/01-simulator.md`), is done; keep its tests passing.
 
 ## Commands
 

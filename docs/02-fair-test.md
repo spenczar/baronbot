@@ -69,7 +69,7 @@ the game, such as the end.
   with `why`.
 - **Foresight:** how often the player the evaluation ranks first goes on to win, by stage
   of the game. This measures the evaluation directly, without playing a game. It is also
-  the number a learned model (step 5) would try to beat.
+  the number a learned evaluation (step 3) would try to beat.
 
 ## The fair test
 
@@ -157,7 +157,7 @@ The bot keeps no plan between decisions. It searches again at every decision, so
 a plain function of the position. That repeats some work, but it is simple.
 
 Scoring positions is what a deeper search needs too. The evaluation written here is that
-function, and step 5's learned model will replace it.
+function, and step 3's learned evaluation will replace it.
 
 **Who decides.** In operating rounds the acting entity is a company. Judge from its
 president's point of view.
@@ -307,10 +307,10 @@ The beam width trades speed for strength. The fair test decides which width is w
 ## Not in this step
 
 - Searching past the end of the turn, which includes the other players' replies. That is
-  where most stock-round tricks live, and it is step 3.
-- Track plans over several turns (step 4).
+  where most stock-round tricks live, and it is step 4.
+- Track plans over several turns (step 5).
 - Learning from human games or self-play: tuning weights automatically, imitation, and
-  neural networks. Human games become training data in step 5.
+  neural networks. That is step 3.
 - Tests that stop early once the answer is clear.
 - Any work on the Ruby bot.
 - Other 18xx titles.

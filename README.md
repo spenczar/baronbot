@@ -82,9 +82,16 @@ and `whatif` open them directly. To add them to the human-game traces, see
    on the rules. It leaves out the engine's stale caches (`docs/engine-quirks.md`).
 2. **A fair test.** Frozen bots, the same deals from every seat, and enough games: about 2,200
    to spot a two-point gain in win rate, and a first Rust bot to measure with it. Spec:
-   `docs/02-fair-test.md`. Under way: the bot searches a whole turn and scores positions by
-   worth, expected income and where prices are heading (`docs/fair-tests.md`).
-3. **Look-ahead** for shares, trains and dividends beyond the current turn.
-4. **Track plans** that span several turns.
-5. **A learned model** of each player's chance of winning, trained on look-ahead games and
-   hundreds of human games, and used to guide the search.
+   `docs/02-fair-test.md`. Nearly done: the bot searches a whole turn and scores positions by
+   worth, expected income and its rivals' scores (`docs/fair-tests.md`). Left: the
+   diagnostics on human games and the bot benchmarks.
+3. **A learned evaluation**: each player's expected share of the final worth from any
+   position, learned from self-play outcomes and checked on the human games. Spec:
+   `docs/03-learned-evaluation.md`. The hand-made evaluation stopped improving: no part added
+   after rivals won a fair test, and look-ahead lost on it.
+4. **Look-ahead** for shares, trains and dividends beyond the current turn, on the learned
+   evaluation. Spec: `docs/04-look-ahead.md`; a first version lost and is parked.
+5. **Track plans** that span several turns.
+
+A league for tuning the bot's settings against a population rather than one opponent is
+specified in `docs/league.md`.
