@@ -121,3 +121,8 @@ and `whatif` open them directly. To add them to the human-game traces, see
 
 A league for tuning the bot's settings against a population rather than one opponent is
 specified in `docs/league.md`.
+
+## License
+
+The code is under the MIT License (`LICENSE`). The game is not: 1894 was designed by Jan
+Kłos, and the map, tiles and prices in `sim/src/data.rs` describe it.
