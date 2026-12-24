@@ -9,8 +9,8 @@ use sim::data::{
     TRAIN_PRICE, TRAIN_RUSTS_ON,
 };
 use sim::{
-    HexState, MAX_PLAYERS, NCOMPANIES, NCORPS, NHEXES, NMINORS, NORD, NTRAINS, Round, Routes, SQG,
-    State, same_track,
+    Ent, HexState, MAX_PLAYERS, NCOMPANIES, NCORPS, NHEXES, NMINORS, NORD, NTRAINS, Round, Routes,
+    SQG, State, same_track,
 };
 
 use crate::net;
@@ -468,6 +468,40 @@ pub fn company_runs(s: &State) -> [f64; NCORPS] {
     out
 }
 
+/// The position once the tokens a brown split unseated are back, each in the city where its
+/// company runs best, or the first of equals. They wait off the map until the layer's turn
+/// is over (`State::nsaved`), so when the search ends a line there, on another player's
+/// decision, the position it scores has them missing: a company whose only token was in the
+/// split city would look as if it ran nothing. None when no token is waiting.
+pub fn settled(s: &State) -> Option<State> {
+    let mut t = *s;
+    let mut legal = Vec::new();
+    while t.nsaved > 0 && t.turn_of().1 == "replace_token" {
+        let Ent::Corp(c) = t.turn_of().0 else { break };
+        legal.clear();
+        t.legal(&mut legal);
+        let mut best = None;
+        for &m in &legal {
+            let mut u = t;
+            u.apply(m);
+            let k = &u.corps[c];
+            let cheapest = [cheapest_depot_train(&u)];
+            let trains = if k.ntrains > 0 {
+                &k.trains[..k.ntrains as usize]
+            } else {
+                &cheapest[..]
+            };
+            let run = Map::new(&u).revenue(c, trains);
+            if best.is_none_or(|(r, _)| run > r) {
+                best = Some((run, u));
+            }
+        }
+        let Some((_, u)) = best else { break };
+        t = u;
+    }
+    (t.nsaved < s.nsaved).then_some(t)
+}
+
 /// The cheapest train a company could buy from the depot now.
 pub fn cheapest_depot_train(s: &State) -> u8 {
     (0..NTRAINS).find(|&k| s.depot[k] > 0).unwrap_or(D) as u8
@@ -896,10 +930,16 @@ pub fn standing_totals(s: &State, w: &Weights, horizon: f64) -> [f64; MAX_PLAYER
     out
 }
 
-/// Player `me`'s score at `s`, judged as from the search's `root`. With a model, it is the
-/// model's predicted share of the final worth less the best rival's, in thousandths: the
-/// learned form of worth and rivals.
+/// Player `me`'s score at `s`, judged as from the search's `root`, with any tokens a split
+/// unseated back on the map (`settled`). With a model, it is the model's predicted share of
+/// the final worth less the best rival's, in thousandths: the learned form of worth and
+/// rivals.
 pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
+    if s.nsaved > 0
+        && let Some(t) = settled(s)
+    {
+        return evaluate(&t, me, w, root);
+    }
     let horizon = root.horizon;
     if w.model != 0 {
         let shares = net::get(w.model).shares(s, root);

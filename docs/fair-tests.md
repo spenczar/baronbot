@@ -515,3 +515,20 @@ So `base` bids at 1.25. On the 187 human deals (`stats`) it pays 223 for the Nor
 where people pay 169 and base paid 198, and about 224 for a major's shareholding, where
 people and base paid about 190. The cheap privates still go at face, where people pay up
 to 30% over it, and bidding takes 74 moves where people take 27.
+
+## Tokens a split unseats
+
+A brown tile that splits a green city takes the other companies' tokens off it until the
+layer's turn is over (`State::nsaved`), and the first of those owners' decisions is where
+the search ends the line and scores it. So the evaluation saw a company whose only token
+was in the city as running nothing. That happens 657 times in the 187 human games, and in
+451 of them a company runs more with its token back. `eval::settled` now puts the tokens
+back on a copy before scoring, each in the half where its company runs best. A fix, kept
+since it is level (the track plans spec, `docs/05-track-plans.md`, stage 1):
+
+| A, against copies of base | win | even |
+|---|---|---|
+| base, settling | 33.2% ± 0.5 | 33.3% |
+| the same, four players | 25.0% ± 0.3 | 25.0% |
+
+Few games change: among these bots 2,175 of the 2,202 end at 450, mostly before brown.
