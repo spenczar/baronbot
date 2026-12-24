@@ -27,7 +27,8 @@ one against `base`.
 4. **Stage B**, a small network, beats `base` in a fair test by at least two standard
    errors, and foresees the human games better than `base` does.
 5. Scoring one position with the network stays within the benchmark for an evaluation.
-6. Training is repeatable: the same data and seed give the same model, byte for byte.
+6. Training is repeatable: the same data and seed give the same model on the same machine,
+   and Rust and Python score the same positions alike.
 
 ## The data
 
@@ -40,8 +41,9 @@ bot. Twenty thousand games take under half an hour at today's fair-test speed.
 included, since the search scores mid-turn positions too. Each sample records its
 features, the decider, and the game's result: each player's final worth.
 
-**Human games** are held out. They measure the model; whether they also train it is an
-open question (below), since 187 games are few outcomes.
+**Human games** train the model too, weighted up, since self-play outnumbers them a
+hundred to one. About 40 of the 187 are held out, chosen once by game id and listed in
+`games/human-test.txt`; foresight on human games is measured on those alone.
 
 Split by game, never by position, so no game is in both training and test.
 
@@ -105,15 +107,24 @@ fair-test each generation against the last.
 
 ## Shape of the code
 
-Standard library only in the `bot` library, as before.
+Training is in Python with PyTorch, which iterates fast and can use the machine's GPU. The
+bot runs the model in Rust, standard library only in the `bot` library as before, so
+Python is needed only to train.
 
-- `bot/src/features.rs`: a position and a decider to a feature vector per player.
-- `bot/src/net.rs`: the model, read from a text file of weights, as plain functions.
-- `bot/src/bin/positions.rs`: traces to training data.
-- `bot/src/bin/train.rs`: fits a model and writes its weights, with progress and the
-  held-out foresight.
+- `bot/src/features.rs`: a position and a decider to a feature vector per player. Python
+  never computes features; it reads what Rust wrote, so training and play see the same
+  numbers.
+- `bot/src/bin/positions.rs`: traces to training data, as raw little-endian `f32` arrays
+  with a short text header naming the features.
+- `learn/`: a small Python project managed with `uv`, its versions pinned in a lock file.
+  `train.py` fits a model and writes its weights as text, with progress and the held-out
+  foresight. Fixed seeds and PyTorch's deterministic mode make a run repeatable on the
+  same machine.
+- `bot/src/net.rs`: the model, read from that text file, as plain functions.
 - A weights file can name a model, for example `model bot/models/b1.txt`, and the
   evaluation uses it in place of the parts.
+- A test checks that Rust and Python score a handful of positions the same, to within
+  rounding.
 
 ## Not in this step
 
@@ -121,9 +132,7 @@ Standard library only in the `bot` library, as before.
 - A move-choosing network that steers the search.
 - Tuning the remaining settings with the league (`docs/league.md`).
 
-## Open questions
+## Decided
 
-1. Train in Rust with the standard library, which keeps one language and makes training
-   repeatable, or in Python with a machine-learning library, which iterates faster but
-   adds a toolchain? Either way the bot runs the model in Rust.
-2. Should the human games also train the model, or only test it?
+- Training in Python with PyTorch; the bot runs the model in Rust.
+- The human games train the model, weighted up, with about 40 held out for testing.
