@@ -14,6 +14,12 @@ alone is not: one that scored players from their features alone (`--gate 0 --res
   one game from another, so it cannot learn games by heart.
 - `--residual H`: a network over each player's features, their seat, the others' summed and
   the game's, adds to the score. Its last layer starts at zero. 0 leaves it out.
+- `--choices PREFIX`: people's choices (bot/src/bin/choices.rs). At each decision, the bot's
+  score for each candidate turn's end, its predicted share less its rivals' as the bot plays
+  (`eval::evaluate`), times a learned sharpness, gives a softmax over the candidates, and the
+  loss is that of the person's turn, weighted by `--choice-weight` against the outcomes'.
+  An outcome says what a position came to under the players who played it on, so bots'
+  games teach what positions are worth to bots; a choice says what a good player preferred.
 """
 
 import argparse
@@ -23,9 +29,12 @@ import numpy as np
 import torch
 from torch import nn
 
-from data import bucket, load, split, foresight
+from data import bucket, load, load_choices, split, foresight
 
 PARTS = ["worth", "part_income", "part_train_life", "part_price", "part_growth", "part_frontier"]
+# the game's and each player's features before December 24, 2026: a model file without a
+# `features` line read these
+OLD_FEATURES = (174, 28)
 COARSE = ("phase_", "depot_", "auction", "stock", "operating", "or_of_set", "ors_left",
           "four_players", "final_set")
 
@@ -106,12 +115,14 @@ def read_layers(lines, k, seq, first=None):
     return k
 
 
-def read_model(path, model, read):
+def read_model(path, model, read, features):
     """Loads a model file into `model`, for a warm start; returns its mean and std, which
     the residual's weights were trained against."""
     lines = open(path).read().splitlines()
     assert lines[0] == "net 2"
     field = {ln.split()[0]: ln.split()[1:] for ln in lines if ln and ln[0].isalpha()}
+    assert [int(v) for v in field.get("features", OLD_FEATURES)] == list(features), \
+        "a model trained on other features"
     mean = np.array(field["mean"], dtype=np.float32)
     std = np.array(field["std"], dtype=np.float32)
     model.weights.data = torch.tensor(np.array(field["weights"], dtype=np.float32))
@@ -141,6 +152,13 @@ def main():
                     help="train on the human games not in games/human-test.txt, weighted by "
                          "this; 0 holds every human game out, for testing")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--features", choices=["all", "old"], default="all",
+                    help="old: only the features before December 24, 2026, as c0 to c3 read")
+    ap.add_argument("--choices", help="people's choices to learn from, from bin/choices")
+    ap.add_argument("--choice-weight", type=float, default=1.0,
+                    help="the choices' loss against the outcomes'; 0 reports on them only")
+    ap.add_argument("--rivals-mean", type=float, default=0.25,
+                    help="as the bot that will play the model sets it (bot/weights)")
     ap.add_argument("--target", choices=["share", "win"], default="share")
     a = ap.parse_args()
     if a.epochs is None:
@@ -150,6 +168,8 @@ def main():
     rng = np.random.default_rng(a.seed)
 
     d = load(*a.data)
+    if a.features == "old":
+        d = d.cut(*OLD_FEATURES)
     train, test_h, test_s = split(d, human_train=a.human_weight > 0)
     # the epoch kept is chosen on self-play games of their own, so the test games judge it
     # fairly
@@ -178,7 +198,7 @@ def main():
 
     model = Model(n, len(read), 0 if a.plain else a.gate, a.residual, a.plain)
     if a.init:
-        mean, std = read_model(a.init, model, read)
+        mean, std = read_model(a.init, model, read, (ng, np_))
         assert len(mean) == n, "a model with other inputs"
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=a.lr,
                             weight_decay=a.decay)
@@ -188,6 +208,83 @@ def main():
     T = torch.tensor(d.target(a.target), dtype=torch.float32)
     M = torch.tensor(mask)
     W = torch.tensor(np.where(d.col("human") == 1, a.human_weight, 1.0), dtype=torch.float32)
+
+    ch = None
+    if a.choices:
+        c, roots = load_choices(a.choices)
+        c = c.cut(ng, np_)
+        assert (c.game_names, c.player_names) == (d.game_names, d.player_names)
+        dec = c.col("choice").astype(np.int64)
+        assert (np.diff(dec) >= 0).all(), "a decision's candidates together"
+        nd = len(roots)
+        per = np.bincount(dec, minlength=nd)
+        first = np.r_[0, np.cumsum(per)[:-1]]
+        kmax = per.max()
+        slot = np.arange(kmax)[None, :]
+        cand = np.where(slot < per[:, None], first[:, None] + slot, -1)  # (decisions, kmax)
+        chosen = np.zeros(nd, np.int64)
+        picked = np.flatnonzero(c.col("chosen") == 1)
+        chosen[dec[picked]] = picked - first[dec[picked]]
+        assert np.bincount(dec[picked], minlength=nd).max() == 1
+        held = c.col("held_out")[first] == 1
+        # the epoch kept is chosen partly on people's games of their own
+        cvalid = ~held & (bucket(c)[first] == 1)
+        ch = dict(
+            data=c, cand=torch.tensor(cand), chosen=torch.tensor(chosen),
+            G=torch.tensor((roots[:, :ng][:, read] - gm) / gs, dtype=torch.float32),
+            P=torch.tensor(c.players[:, :, cols], dtype=torch.float32),
+            M=torch.tensor(c.mask()), me=torch.tensor(c.col("me").astype(np.int64)),
+            stock=c.col("round")[first] == 1,
+            train=np.flatnonzero(~held & ~cvalid), valid=np.flatnonzero(cvalid),
+            test=np.flatnonzero(held))
+        print(f"{nd} decisions of people: {len(ch['train'])} training, {len(ch['valid'])} "
+              f"choosing the epoch, {len(ch['test'])} held out; up to {kmax} candidates each",
+              flush=True)
+    # how sharply the bot's scores pick a turn, learned: its scores are shares, whose
+    # differences between turns are thousandths
+    log_sharp = nn.Parameter(torch.tensor(float(np.log(100.0))))
+    if ch is not None:
+        opt.add_param_group({"params": [log_sharp], "weight_decay": 0.0})
+
+    def choice_logits(dix):
+        """Each candidate's logit at decisions `dix`, the bot's score times the sharpness;
+        -inf past a decision's candidates."""
+        cand = ch["cand"][dix]
+        ok = cand >= 0
+        rec = cand.clamp(min=0).reshape(-1)
+        x = None
+        if model.residual is not None:
+            x = torch.tensor((inputs(ch["data"].subset(rec.numpy())) - mean) / std,
+                             dtype=torch.float32)
+        g = ch["G"][torch.as_tensor(dix)].repeat_interleave(cand.shape[1], 0)
+        m = ch["M"][rec]
+        share = torch.softmax(model(g, x, ch["P"][rec], m), 1)
+        me = ch["me"][rec]
+        own = share.gather(1, me[:, None]).squeeze(1)
+        others = share.masked_fill(~m, -1.0).scatter(1, me[:, None], -1.0)
+        best = others.max(1).values
+        k = m.sum(1) - 1
+        rest = (others.clamp(min=0).sum(1) - best) / (k - 1).clamp(min=1)
+        mix = torch.where(k >= 2, a.rivals_mean, 0.0)
+        score = own - ((1 - mix) * best + mix * rest)
+        return (log_sharp.exp() * score).reshape(cand.shape).masked_fill(~ok, float("-inf"))
+
+    def choice_loss(dix):
+        return nn.functional.cross_entropy(choice_logits(dix), ch["chosen"][dix])
+
+    def choice_report(dix):
+        """Loss, and how often the person's turn scores best, overall, in stock rounds and
+        in operating rounds; and how often it is the generating bot's best line."""
+        loss, hit = 0.0, np.zeros(len(dix), bool)
+        with torch.no_grad():
+            for k in range(0, len(dix), 4096):
+                part = dix[k:k + 4096]
+                z = choice_logits(torch.tensor(part))
+                loss += nn.functional.cross_entropy(z, ch["chosen"][part], reduction="sum").item()
+                hit[k:k + 4096] = (z.argmax(1) == ch["chosen"][part]).numpy()
+        st = ch["stock"][dix]
+        bot = ch["chosen"][dix].numpy() == 0
+        return loss / len(dix), hit.mean(), hit[st].mean(), hit[~st].mean(), bot.mean()
 
     def run(idx):
         x = None
@@ -218,36 +315,63 @@ def main():
         f, k = foresight(all_scores, d, r)
         return held, f, k
 
-    steps = a.epochs * -(-len(rows) // a.batch)
+    per_epoch = -(-len(rows) // a.batch)
+    steps = a.epochs * per_epoch
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
+    cw = a.choice_weight if ch is not None else 0.0
+    # enough decisions a step to see each once an epoch
+    cbatch = -(-len(ch["train"]) // per_epoch) if ch is not None else 0
+
+    def choosing():
+        """What picks the epoch kept: the outcomes' validation loss, plus the choices'."""
+        v = report(valid)[0]
+        if cw:
+            v += cw * choice_report(ch["valid"])[0]
+        return v
+
+    def choice_line():
+        if ch is None:
+            return ""
+        loss, hit, st, op, bot = choice_report(ch["test"])
+        return (f"; people's choices held out: loss {loss:.4f}, best {100 * hit:.1f}% "
+                f"(stock {100 * st:.1f}%, operating {100 * op:.1f}%; generating bot "
+                f"{100 * bot:.1f}%), sharpness {log_sharp.exp().item():.0f}")
+
     best = (float("inf"), 0, None)
     if a.init:
         model.eval()
-        best = (report(valid)[0], 0, copy.deepcopy(model.state_dict()))
-        print(f"epoch 0, {a.init}: choosing {best[0]:.4f}", flush=True)
+        best = (choosing(), 0, copy.deepcopy(model.state_dict()))
+        print(f"epoch 0, {a.init}: choosing {best[0]:.4f}{choice_line()}", flush=True)
     for epoch in range(a.epochs):
         model.train()
         order = rng.permutation(rows)
+        corder = rng.permutation(ch["train"]) if ch is not None else None
         total = 0.0
-        for k in range(0, len(order), a.batch):
+        for step, k in enumerate(range(0, len(order), a.batch)):
             idx = torch.tensor(order[k:k + a.batch])
-            loss = loss_of(idx, W[idx])
+            loss = outcome = loss_of(idx, W[idx])
+            if cw:
+                part = corder[step * cbatch:(step + 1) * cbatch]
+                if len(part):
+                    loss = loss + cw * choice_loss(torch.tensor(part))
             opt.zero_grad()
             loss.backward()
             opt.step()
             schedule.step()
-            total += loss.item() * len(idx)
+            total += outcome.item() * len(idx)
         model.eval()
-        v, _, _ = report(valid)
+        v = choosing()
         if v < best[0]:
-            best = (v, epoch + 1, copy.deepcopy(model.state_dict()))
+            best = (v, epoch + 1, copy.deepcopy(model.state_dict()), log_sharp.item())
         msg = f"epoch {epoch + 1}: training loss {total / len(order):.4f}; choosing {v:.4f}"
         for label, r in [("human", test_h), ("self-play", test_s)]:
             held, f, _ = report(r)
             msg += f"; {label} loss {held:.4f}, foresight {100 * f:.1f}%"
-        print(msg, flush=True)
+        print(msg + choice_line(), flush=True)
     model.load_state_dict(best[2])
-    print(f"kept epoch {best[1]}")
+    if len(best) > 3:
+        log_sharp.data.fill_(best[3])
+    print(f"kept epoch {best[1]}{choice_line()}")
 
     def plain(names):
         return sum(d.player(c) for c in names)
@@ -267,8 +391,10 @@ def main():
             f.write(f"# Stage B (learn/stage_b.py): data {' '.join(a.data)}, seed {a.seed}, "
                     f"gate {a.gate} on {a.gate_on}, residual {a.residual}, plain {a.plain}, "
                     f"epoch {best[1]} of {a.epochs}, init {a.init}, human weight {a.human_weight}, "
-                    f"decay {a.decay}, target {a.target}\n")
+                    f"decay {a.decay}, target {a.target}, features {a.features}, choices "
+                    f"{a.choices} weighted {cw}\n")
             f.write(f"inputs {n}\n")
+            f.write(f"features {ng} {np_}\n")
             f.write("mean " + " ".join(f"{v:.9g}" for v in mean) + "\n")
             f.write("std " + " ".join(f"{v:.9g}" for v in std) + "\n")
             f.write("parts " + " ".join(str(c) for c in cols) + "\n")

@@ -5,20 +5,30 @@ from dataclasses import dataclass
 import numpy as np
 
 META = ["game", "human", "held_out", "phase", "round", "round_start", "players", "decider"]
+# `choices` files have three more: the decision's number, 1 for the turn the person played,
+# and the deciding person's slot
 
 
 @dataclass
 class Data:
-    meta: np.ndarray  # (N, 8), named by META
+    meta: np.ndarray  # (N, M), named by meta_names
     game: np.ndarray  # (N, G)
     players: np.ndarray  # (N, 4, P), the decider first
     worth: np.ndarray  # (N, 4), final worth, the same order
     game_names: list
     player_names: list
     local: np.ndarray  # (N,) each game's number within its own file
+    meta_names: list
 
     def col(self, name):
-        return self.meta[:, META.index(name)]
+        return self.meta[:, self.meta_names.index(name)]
+
+    def cut(self, ngame, nplayer):
+        """The first `ngame` game features and `nplayer` player features: what a model
+        trained before later features were added reads."""
+        return Data(self.meta, self.game[:, :ngame], self.players[:, :, :nplayer], self.worth,
+                    self.game_names[:ngame], self.player_names[:nplayer], self.local,
+                    self.meta_names)
 
     def player(self, name):
         return self.players[:, :, self.player_names.index(name)]
@@ -44,7 +54,7 @@ class Data:
 
     def subset(self, rows):
         return Data(self.meta[rows], self.game[rows], self.players[rows], self.worth[rows],
-                    self.game_names, self.player_names, self.local[rows])
+                    self.game_names, self.player_names, self.local[rows], self.meta_names)
 
 
 def keep(local, fraction):
@@ -72,16 +82,16 @@ def load(*prefixes):
         raw = np.memmap(prefix + ".f32", dtype="<f4", mode="r").reshape(-1, width)
         if fraction:
             raw = raw[np.flatnonzero(keep(raw[:, 0].astype(np.int64), float(fraction)))]
-        raws.append((raw, head["game"].split(), head["player"].split()))
-    _, game_names, player_names = raws[0]
-    nm, ng, np_ = len(META), len(game_names), len(player_names)
-    rows = sum(len(r) for r, _, _ in raws)
+        raws.append((raw, (head["meta"].split(), head["game"].split(), head["player"].split())))
+    meta_names, game_names, player_names = raws[0][1]
+    nm, ng, np_ = len(meta_names), len(game_names), len(player_names)
+    rows = sum(len(r) for r, _ in raws)
     d = Data(np.empty((rows, nm), np.float32), np.empty((rows, ng), np.float32),
              np.empty((rows, 4, np_), np.float32), np.empty((rows, 4), np.float32),
-             game_names, player_names, np.empty(rows, np.int64))
+             game_names, player_names, np.empty(rows, np.int64), meta_names)
     at, offset = 0, 0
-    for raw, g, p in raws:
-        assert (g, p) == (game_names, player_names), "data files with different features"
+    for raw, names in raws:
+        assert names == raws[0][1], "data files with different columns"
         end = at + len(raw)
         d.meta[at:end] = raw[:, :nm]
         d.local[at:end] = d.meta[at:end, 0]
@@ -93,6 +103,14 @@ def load(*prefixes):
         d.worth[at:end] = raw[:, nm + ng + 4 * np_:]
         at = end
     return d
+
+
+def load_choices(prefix):
+    """A `choices` file (bot/src/bin/choices.rs): its candidates, as data, and each
+    decision's root game features, which the gate reads."""
+    c = load(prefix)
+    roots = np.fromfile(prefix + ".root.f32", dtype="<f4").reshape(-1, len(c.game_names))
+    return c, roots
 
 
 def bucket(d, every=10):

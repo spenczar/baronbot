@@ -14,13 +14,12 @@ use std::sync::{Mutex, OnceLock};
 use sim::{MAX_PLAYERS, State};
 
 use crate::eval::{NPARTS, Root};
-use crate::features::{NGAME, NPLAYER, features};
+use crate::features::{NGAME, NGAME_2026_12_23, NPLAYER, NPLAYER_2026_12_23, features};
 use crate::player::decider;
 
-/// One player's inputs: own features, the others' summed, the game's, the seat.
+/// One player's inputs: own features, the others' summed, the game's, the seat, with every
+/// feature there is. A model may read fewer: the first of each (`Net::ngame`).
 pub const NINPUTS: usize = 2 * NPLAYER + NGAME + MAX_PLAYERS;
-/// Where the game's features start in a player's inputs.
-const GAME: usize = 2 * NPLAYER;
 
 /// A layer as the file has it: by output.
 struct Layer {
@@ -112,6 +111,9 @@ struct Residual {
 }
 
 pub struct Net {
+    /// the game's features and each player's that the model reads, from the front of each
+    ngame: usize,
+    nplayer: usize,
     /// the player features the weights apply to
     parts: Vec<usize>,
     weights: Vec<f32>,
@@ -177,10 +179,11 @@ fn unscaled(l: &Layer) -> Dense {
 }
 
 impl Net {
-    /// The `net 2` format: the inputs' count, their means and standard deviations, the part
-    /// columns and their weights, then optional sections `gate` and `residual`, each of
-    /// layers written as `layer IN OUT`, OUT rows of weights and a line of biases. `#` lines
-    /// are comments.
+    /// The `net 2` format: the inputs' count, then `features GAME PLAYER`, how many of the
+    /// game's features and each player's it reads (without it, those before December 24,
+    /// 2026), their means and standard deviations, the part columns and their weights, then
+    /// optional sections `gate` and `residual`, each of layers written as `layer IN OUT`, OUT
+    /// rows of weights and a line of biases. `#` lines are comments.
     pub fn parse(text: &str) -> Result<Net, String> {
         let mut lines = text
             .lines()
@@ -190,20 +193,36 @@ impl Net {
             return Err("not a `net 2` file".into());
         }
         let n: usize = numbers(lines.next(), "inputs ", 1)?[0];
-        if n != NINPUTS {
+        let (ngame, nplayer) = match lines.next_if(|l| l.starts_with("features ")) {
+            Some(l) => {
+                let v: Vec<usize> = numbers(Some(l), "features ", 2)?;
+                (v[0], v[1])
+            }
+            None => (NGAME_2026_12_23, NPLAYER_2026_12_23),
+        };
+        if ngame > NGAME || nplayer > NPLAYER {
             return Err(format!(
-                "the model takes {n} inputs, but the features make {NINPUTS}: it was trained \
-                 on other features"
+                "the model reads {ngame} game and {nplayer} player features, but there are only \
+                 {NGAME} and {NPLAYER}: it was trained on features this build lacks"
+            ));
+        }
+        let (npl, game, ninputs) = (nplayer, 2 * nplayer, 2 * nplayer + ngame + MAX_PLAYERS);
+        if n != ninputs {
+            return Err(format!(
+                "the model takes {n} inputs, but {ngame} game and {nplayer} player features \
+                 make {ninputs}"
             ));
         }
         let mean = numbers(lines.next(), "mean ", n)?;
         let std = numbers(lines.next(), "std ", n)?;
         let parts: Vec<usize> = numbers(lines.next(), "parts ", 0)?;
-        if parts.iter().any(|&c| c >= NPLAYER) || parts.len() > NPARTS {
+        if parts.iter().any(|&c| c >= npl) || parts.len() > NPARTS {
             return Err("a part column past the player's features, or too many".into());
         }
         let weights = numbers(lines.next(), "weights ", parts.len())?;
         let mut net = Net {
+            ngame,
+            nplayer,
             parts,
             weights,
             gate: None,
@@ -213,26 +232,26 @@ impl Net {
         while let Some(section) = lines.next() {
             match section {
                 "gate" => {
-                    let l = layers(&mut lines, NGAME, net.parts.len())?;
-                    let cols = GAME..GAME + NGAME;
+                    let l = layers(&mut lines, ngame, net.parts.len())?;
+                    let cols = game..game + ngame;
                     let b = folded_bias(&l[0], cols.clone(), &mean, &std);
-                    let first = Dense::from(&l[0], 0..NGAME, |j| inv(GAME + j), b);
+                    let first = Dense::from(&l[0], 0..ngame, |j| inv(game + j), b);
                     net.gate = Some((first, l[1..].iter().map(unscaled).collect()));
                 }
                 "residual" => {
-                    let l = layers(&mut lines, NINPUTS, 1)?;
+                    let l = layers(&mut lines, ninputs, 1)?;
                     let f = &l[0];
-                    let mut own = Dense::from(f, 0..NPLAYER, inv, Vec::new());
-                    let others = Dense::from(f, NPLAYER..GAME, inv, vec![0.0; f.nout]);
+                    let mut own = Dense::from(f, 0..npl, inv, Vec::new());
+                    let others = Dense::from(f, npl..game, inv, vec![0.0; f.nout]);
                     for (a, b) in own.w.iter_mut().zip(&others.w) {
                         *a -= b;
                     }
-                    let b = folded_bias(f, 0..NINPUTS, &mean, &std);
+                    let b = folded_bias(f, 0..ninputs, &mean, &std);
                     net.residual = Some(Residual {
                         own,
                         others,
-                        game: Dense::from(f, GAME..GAME + NGAME, inv, b),
-                        seat: Dense::from(f, GAME + NGAME..NINPUTS, inv, Vec::new()),
+                        game: Dense::from(f, game..game + ngame, inv, b),
+                        seat: Dense::from(f, game + ngame..ninputs, inv, Vec::new()),
                         rest: l[1..].iter().map(unscaled).collect(),
                     });
                 }
@@ -248,7 +267,7 @@ impl Net {
         w[..self.parts.len()].copy_from_slice(&self.weights);
         if let Some((first, more)) = &self.gate {
             let (mut a, mut y) = (first.b.clone(), Vec::new());
-            first.add(game, &mut a);
+            first.add(&game[..self.ngame], &mut a);
             rest(more, &mut a, &mut y);
             for (w, g) in w.iter_mut().zip(&a) {
                 *w += g;
@@ -279,6 +298,7 @@ impl Net {
         let Some(r) = &self.residual else {
             return out;
         };
+        let np = self.nplayer;
         let mut total = [0.0f32; NPLAYER];
         for p in players {
             for (t, x) in total.iter_mut().zip(p) {
@@ -286,14 +306,14 @@ impl Net {
             }
         }
         let mut shared = r.game.b.clone();
-        r.game.add(game, &mut shared);
-        r.others.add(&total, &mut shared);
+        r.game.add(&game[..self.ngame], &mut shared);
+        r.others.add(&total[..np], &mut shared);
         let (mut a, mut y) = (Vec::new(), Vec::new());
         let mut seat = [0.0f32; MAX_PLAYERS];
         for (k, p) in players.iter().enumerate() {
             a.clear();
             a.extend_from_slice(&shared);
-            r.own.add(p, &mut a);
+            r.own.add(&p[..np], &mut a);
             seat.fill(0.0);
             seat[k] = 1.0;
             r.seat.add(&seat, &mut a);
@@ -369,7 +389,7 @@ mod tests {
     use super::*;
 
     fn header() -> String {
-        let mut text = format!("net 2\ninputs {NINPUTS}\n");
+        let mut text = format!("net 2\ninputs {NINPUTS}\nfeatures {NGAME} {NPLAYER}\n");
         text += &format!("mean {}\n", vec!["0"; NINPUTS].join(" "));
         text += &format!("std {}\n", vec!["1"; NINPUTS].join(" "));
         text
@@ -405,5 +425,39 @@ mod tests {
         game[0] = 2.0;
         let players = vec![vec![1.0; NPLAYER], vec![0.5; NPLAYER], vec![0.0; NPLAYER]];
         assert_eq!(net.scores(&game, &players)[..3], [3.0, 1.5, 0.0]);
+    }
+
+    /// A file without a `features` line was trained before the features of December 24,
+    /// 2026: it reads the ones it knew, at the front, and nothing added after them.
+    #[test]
+    fn an_old_model_reads_only_the_features_it_knew() {
+        let (ng, np) = (NGAME_2026_12_23, NPLAYER_2026_12_23);
+        let n = 2 * np + ng + MAX_PLAYERS;
+        let mut text = format!("net 2\ninputs {n}\n");
+        text += &format!("mean {}\n", vec!["0"; n].join(" "));
+        text += &format!("std {}\n", vec!["1"; n].join(" "));
+        text += "parts 0\nweights 1\nresidual\n";
+        text += &format!("layer {n} 1\n");
+        // own last old feature, the others' last old feature, the game's last old feature
+        let mut row = vec!["0"; n];
+        row[np - 1] = "1";
+        row[2 * np - 1] = "10";
+        row[2 * np + ng - 1] = "100";
+        text += &format!("{}\n0\n", row.join(" "));
+        let net = Net::parse(&text).unwrap();
+        let mut game = vec![1000.0; NGAME];
+        game[ng - 1] = 1.0;
+        let player = |x: f32| {
+            let mut v = vec![1000.0; NPLAYER];
+            v[0] = x;
+            v[np - 1] = x;
+            v
+        };
+        let players = vec![player(1.0), player(2.0)];
+        // cash, plus its own last feature, ten times the other's, and a hundred times the game's
+        assert_eq!(
+            net.scores(&game, &players)[..2],
+            [1.0 + 1.0 + 20.0 + 100.0, 2.0 + 2.0 + 10.0 + 100.0]
+        );
     }
 }

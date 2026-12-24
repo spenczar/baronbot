@@ -13,7 +13,7 @@ import torch
 from torch import nn
 
 from data import load
-from stage_b import inputs
+from stage_b import OLD_FEATURES, inputs
 
 
 def read_layers(lines, k):
@@ -36,6 +36,9 @@ def read_model(path):
         lines = [l for l in f.read().splitlines() if l and not l.startswith("#")]
     assert lines[0] == "net 2"
     n = int(lines[1].split()[1])
+    features = OLD_FEATURES
+    if lines[2].startswith("features "):
+        features = tuple(int(v) for v in lines.pop(2).split()[1:])
     mean = np.array(lines[2].split()[1:], dtype=np.float32)
     std = np.array(lines[3].split()[1:], dtype=np.float32)
     cols = [int(v) for v in lines[4].split()[1:]]
@@ -48,6 +51,7 @@ def read_model(path):
         seqs[name], k = read_layers(lines, k + 1)
 
     def score(d):
+        d = d.cut(*features)
         x = torch.tensor((inputs(d) - mean) / std, dtype=torch.float32)
         np_, ng = d.players.shape[-1], d.game.shape[-1]
         parts = torch.tensor(d.players[:, :, cols], dtype=torch.float32)

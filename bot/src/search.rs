@@ -31,7 +31,7 @@ pub struct Bot {
 /// player, in the same round, and in operating rounds for the same company. A company's
 /// president choosing for another of their companies mid-turn is still the same person.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct TurnKey {
+pub struct TurnKey {
     player: usize,
     round: Round,
     turn: u8,
@@ -39,7 +39,7 @@ struct TurnKey {
     operator: usize,
 }
 
-fn turn_key(s: &State) -> TurnKey {
+pub fn turn_key(s: &State) -> TurnKey {
     TurnKey {
         player: decider(s),
         round: s.round,

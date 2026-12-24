@@ -3,7 +3,9 @@
 //! others in seat order after them. Python never computes these; it reads what Rust wrote,
 //! so training and play see the same numbers.
 
-use sim::data::{COMPANY_VALUE, CORP_NAMES, NONE, PHASE_NAMES, TRAIN_NAMES};
+use sim::data::{
+    COLOR_NAMES, COMPANY_VALUE, CORP_NAMES, LAID_TILES, NONE, PHASE_NAMES, TILES, TRAIN_NAMES,
+};
 use sim::{MAX_PLAYERS, NCOMPANIES, NCORPS, NTRAINS, Round, State};
 
 use crate::eval::{
@@ -13,9 +15,18 @@ use crate::eval::{
 /// The hand-made parts a player's features carry, each in thousands.
 const PLAYER_PARTS: [usize; 5] = [INCOME, TRAIN_LIFE, PRICE, GROWTH, FRONTIER];
 
-/// How many features the game has, and each player (`game_names`, `player_names`).
-pub const NGAME: usize = NCORPS * (10 + NTRAINS) + PHASE_NAMES.len() + NTRAINS + 7;
-pub const NPLAYER: usize = 2 + PLAYER_PARTS.len() + 3 + 2 * NCORPS;
+/// Kinds of tile counted in the supply, for each colour from yellow to gray.
+const TILE_KINDS: [&str; 3] = ["track", "city", "labelled"];
+
+/// How many features the game has, and each player (`game_names`, `player_names`). Features
+/// are only ever added at the end: a model reads as many from the front as it was trained
+/// on, so older models still play (`net::Net`).
+pub const NGAME: usize =
+    NCORPS * (10 + NTRAINS) + PHASE_NAMES.len() + NTRAINS + 7 + 4 * TILE_KINDS.len() + 1;
+pub const NPLAYER: usize = 2 + PLAYER_PARTS.len() + 3 + 2 * NCORPS + 6;
+/// The counts before the features of December 24, 2026, which models c0 to c3 read.
+pub const NGAME_2026_12_23: usize = NCORPS * (10 + NTRAINS) + PHASE_NAMES.len() + NTRAINS + 7;
+pub const NPLAYER_2026_12_23: usize = 2 + PLAYER_PARTS.len() + 3 + 2 * NCORPS;
 
 /// Names of the game's features, in order.
 pub fn game_names() -> Vec<String> {
@@ -55,6 +66,12 @@ pub fn game_names() -> Vec<String> {
     ] {
         v.push(f.to_string());
     }
+    for c in &COLOR_NAMES[1..] {
+        for k in TILE_KINDS {
+            v.push(format!("tiles_{c}_{k}"));
+        }
+    }
+    v.push("shares_for_sale".to_string());
     v
 }
 
@@ -71,7 +88,43 @@ pub fn player_names() -> Vec<String> {
         v.push(format!("{c}.shares"));
         v.push(format!("{c}.president"));
     }
+    for f in [
+        "log_cash",
+        "worth_gap",
+        "passed",
+        "sold_this_round",
+        "buyable",
+        "idle_cash",
+    ] {
+        v.push(f.to_string());
+    }
     v
+}
+
+/// The tile kind `TILE_KINDS` counts a supply tile as.
+fn tile_kind(t: usize) -> usize {
+    let d = &TILES[t];
+    if d.cities.is_empty() {
+        0
+    } else if d.label == 0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// The price of each share on sale, from the company's treasury at par once it has one,
+/// and from the market at the market price, for the companies `open` allows.
+fn shares_on_sale(s: &State, open: impl Fn(usize) -> bool, out: &mut Vec<u32>) {
+    for c in (0..NCORPS).filter(|&c| open(c)) {
+        let k = &s.corps[c];
+        if k.ipoed {
+            out.extend(std::iter::repeat_n(s.par_price(c), k.ipo as usize));
+        }
+        if k.has_price {
+            out.extend(std::iter::repeat_n(s.price(c), k.market as usize));
+        }
+    }
 }
 
 /// Every part on, so all of them are worked out, but rivals, which is no player's own, and
@@ -149,6 +202,27 @@ pub fn features(s: &State, me: usize, h: f64) -> (Vec<f32>, Vec<Vec<f32>>) {
         (n == 4) as u8 as f32,
         (s.final_turn != 0) as u8 as f32,
     ]);
+    // tiles left, as a share of the supply: when the green cities run out, nobody upgrades
+    let (mut left, mut all) = ([[0u32; 3]; 4], [[0u32; 3]; 4]);
+    for t in 0..LAID_TILES {
+        let color = TILES[t].color as usize;
+        if (1..=4).contains(&color) {
+            left[color - 1][tile_kind(t)] += s.supply[t] as u32;
+            all[color - 1][tile_kind(t)] += TILES[t].count as u32;
+        }
+    }
+    for (l, a) in left.iter().zip(&all) {
+        for k in 0..TILE_KINDS.len() {
+            g.push(if a[k] > 0 {
+                l[k] as f32 / a[k] as f32
+            } else {
+                0.0
+            });
+        }
+    }
+    let mut sale = Vec::new();
+    shares_on_sale(s, |_| true, &mut sale);
+    g.push(sale.iter().sum::<u32>() as f32 / 1000.0);
     let parts = part_values(s, &w, h);
     let mut players = Vec::with_capacity(n);
     for k in 0..n.min(MAX_PLAYERS) {
@@ -174,6 +248,32 @@ pub fn features(s: &State, me: usize, h: f64) -> (Vec<f32>, Vec<Vec<f32>>) {
             v.push(s.num_shares(p, c) as f32 / 10.0);
             v.push((s.owner(c) == Some(p)) as u8 as f32);
         }
+        // whether the player's cash will be put to work: what is on sale that they may still
+        // buy this round, cheapest first, as far as their certificates allow. Models trained on
+        // base's games took cash for as good as shares, base always spending it.
+        let cash = s.players[p].cash.max(0) as f32;
+        sale.clear();
+        shares_on_sale(
+            s,
+            |c| s.sold[p] & (1 << c) == 0 && (s.num_shares(p, c) < 6 || s.unlimited(c)),
+            &mut sale,
+        );
+        sale.sort_unstable();
+        let room = s.cert_limit().saturating_sub(s.num_certs(p)) as usize;
+        let on_sale = sale.iter().take(room).sum::<u32>() as f32;
+        let best_other = (0..n)
+            .filter(|&q| q != p)
+            .map(|q| s.worth(q))
+            .max()
+            .unwrap_or(0);
+        v.extend([
+            (1.0 + cash / 100.0).ln(),
+            (s.worth(p) - best_other) as f32 / 1000.0,
+            s.players[p].passed as u8 as f32,
+            s.sold[p].count_ones() as f32,
+            on_sale.min(cash) / 1000.0,
+            (cash - on_sale).max(0.0) / 1000.0,
+        ]);
         players.push(v);
     }
     (g, players)
