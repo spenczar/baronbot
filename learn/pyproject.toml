@@ -1,0 +1,9 @@
+[project]
+name = "learn"
+version = "0.1.0"
+description = "Training the learned evaluation for the 1894 bot (docs/03-learned-evaluation.md)"
+requires-python = ">=3.12"
+dependencies = ["numpy", "torch"]
+
+[tool.uv]
+package = false

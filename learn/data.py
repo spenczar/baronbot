@@ -1,0 +1,117 @@
+"""Reads the training data that bot/src/bin/positions.rs writes."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+META = ["game", "human", "held_out", "phase", "round", "round_start", "players", "decider"]
+
+
+@dataclass
+class Data:
+    meta: np.ndarray  # (N, 8), named by META
+    game: np.ndarray  # (N, G)
+    players: np.ndarray  # (N, 4, P), the decider first
+    worth: np.ndarray  # (N, 4), final worth, the same order
+    game_names: list
+    player_names: list
+    local: np.ndarray  # (N,) each game's number within its own file
+
+    def col(self, name):
+        return self.meta[:, META.index(name)]
+
+    def player(self, name):
+        return self.players[:, :, self.player_names.index(name)]
+
+    def mask(self):
+        """True for each of the four player slots the game has."""
+        n = self.col("players")[:, None]
+        return np.arange(4)[None, :] < n
+
+    def winners(self):
+        """1 for the player with the most final worth, shared out on a tie."""
+        w = np.where(self.mask(), self.worth, -np.inf)
+        won = (w == w.max(1, keepdims=True)) & self.mask()
+        return won / won.sum(1, keepdims=True)
+
+    def target(self, kind):
+        return self.winners() if kind == "win" else self.shares()
+
+    def shares(self):
+        """Each player's share of the final worth."""
+        w = np.clip(self.worth, 0, None) * self.mask()
+        return w / np.maximum(w.sum(1, keepdims=True), 1e-9)
+
+    def subset(self, rows):
+        return Data(self.meta[rows], self.game[rows], self.players[rows], self.worth[rows],
+                    self.game_names, self.player_names, self.local[rows])
+
+
+def load(*prefixes):
+    """Reads and joins data files, numbering games apart. The files are mapped, and each
+    column copied once into arrays made to fit them all."""
+    raws = []
+    for prefix in prefixes:
+        head = {}
+        with open(prefix + ".txt") as f:
+            for line in f:
+                k, _, v = line.rstrip("\n").partition(" ")
+                if k != "g":
+                    head[k] = v
+        width = int(head["width"])
+        raw = np.memmap(prefix + ".f32", dtype="<f4", mode="r").reshape(-1, width)
+        raws.append((raw, head["game"].split(), head["player"].split()))
+    _, game_names, player_names = raws[0]
+    nm, ng, np_ = len(META), len(game_names), len(player_names)
+    rows = sum(len(r) for r, _, _ in raws)
+    d = Data(np.empty((rows, nm), np.float32), np.empty((rows, ng), np.float32),
+             np.empty((rows, 4, np_), np.float32), np.empty((rows, 4), np.float32),
+             game_names, player_names, np.empty(rows, np.int64))
+    at, offset = 0, 0
+    for raw, g, p in raws:
+        assert (g, p) == (game_names, player_names), "data files with different features"
+        end = at + len(raw)
+        d.meta[at:end] = raw[:, :nm]
+        d.local[at:end] = d.meta[at:end, 0]
+        games = int(d.meta[at:end, 0].max()) + 1 if end > at else 0
+        d.meta[at:end, 0] += offset
+        offset += games
+        d.game[at:end] = raw[:, nm:nm + ng]
+        d.players[at:end] = raw[:, nm + ng:nm + ng + 4 * np_].reshape(-1, 4, np_)
+        d.worth[at:end] = raw[:, nm + ng + 4 * np_:]
+        at = end
+    return d
+
+
+def bucket(d, every=10):
+    """Each game's bucket, 0 to every - 1, by a hash of its number in its file. Not the number
+    itself: bot games take their setups from a trace in turn, so every tenth game would be
+    every tenth setup, a hundred setups over and over."""
+    h = (d.local.astype(np.uint64) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)
+    return (h % np.uint64(every)).astype(np.int64)
+
+
+def split(d, every=10, human_train=False):
+    """Training rows, held-out human rows, held-out self-play rows. Self-play games are held
+    out by game: a tenth of each file's (`bucket`), whatever order the files come in. Human games are all held out, unless `human_train`, when only
+    those in games/human-test.txt are."""
+    human = d.col("human") == 1
+    held = d.col("held_out") == 1
+    self_test = ~human & (bucket(d, every) == 0)
+    test_human = human & (held | (not human_train))
+    train = ~test_human & ~self_test
+    return train, test_human, self_test
+
+
+def foresight(scores, d, rows=None):
+    """How often the top-scored player went on to win, at round starts, ties shared."""
+    if rows is None:
+        rows = np.ones(len(scores), bool)
+    rows = rows & (d.col("round_start") == 1)
+    mask = d.mask()[rows]
+    s = np.where(mask, scores[rows], -np.inf)
+    w = np.where(mask, d.worth[rows], -np.inf)
+    top = s == s.max(1, keepdims=True)
+    won = w == w.max(1, keepdims=True)
+    credit = (top & won).sum(1) / top.sum(1)
+    return credit.mean(), int(rows.sum())

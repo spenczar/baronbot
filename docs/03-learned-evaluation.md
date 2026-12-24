@@ -41,11 +41,15 @@ bot. Twenty thousand games take under half an hour at today's fair-test speed.
 included, since the search scores mid-turn positions too. Each sample records its
 features, the decider, and the game's result: each player's final worth.
 
-**Human games** train the model too, weighted up, since self-play outnumbers them a
-hundred to one. About 40 of the 187 are held out, chosen once by game id and listed in
-`games/human-test.txt`; foresight on human games is measured on those alone.
+**Human games** are held out, all of them, to test foresight on. A model trained on them,
+weighted up since self-play outnumbers them a hundred to one, learned those 150 games by
+heart and foresaw the others worse. `--human-weight` still trains on all but the 37 in
+`games/human-test.txt`.
 
-Split by game, never by position, so no game is in both training and test.
+Split by game, never by position, so no game is in both training and test. Self-play
+games go to training, to choosing the epoch, or to test by a hash of their number in
+their file: bot games take setups from a trace in turn, so every tenth game by number was
+every tenth setup, and that test set had no four-player games.
 
 ## The target
 
@@ -55,6 +59,13 @@ player predicted first goes on to win.
 
 The bot's score for a position is its own predicted share less the best rival's, the
 learned form of `worth` plus `rivals`. A finished game scores actual worth, as now.
+
+**Judged from the root.** A search judges every position as from where it started, as the
+hand-made evaluation already does with its horizon (`eval::horizon`): the operating rounds
+left, and the weights the model's gate gives the parts, both come from the root. Judged at
+each position, a model can be fooled by the bot's own moves. A bot that was behind ran its
+trains for nothing, because a game with little revenue looks young, and in a young game
+the model doubted everyone's lead, its rival's too.
 
 ## The features
 
@@ -86,8 +97,16 @@ turns the scores into shares. Sharing the network across players handles three a
 players with one model, and keeps it small: two hidden layers of 64, a few tens of
 thousands of weights.
 
-**Stage C, if B wins:** play new self-play games with the learned bot, train again, and
-fair-test each generation against the last.
+On its own it lost nine games in ten to `base`, choosing blunders it had never seen. So a
+player's score is their hand-made parts weighted, plus the network's correction: the
+parts keep the score's sense of what each move does. A gate, a smaller network over the
+game's features, sets the weights, so they can change with the stage of the game.
+
+**Stage C:** play new games with the learned bot, train again, and fair-test each
+generation against `base` and the last. The newest model plays against `base` and the
+model before it, not only against itself: a blunder every seat makes costs no seat
+anything, so games among copies cannot show it. `learn/generation.sh` runs one
+generation.
 
 ## Easy to get wrong
 
@@ -117,12 +136,14 @@ Python is needed only to train.
 - `bot/src/bin/positions.rs`: traces to training data, as raw little-endian `f32` arrays
   with a short text header naming the features.
 - `learn/`: a small Python project managed with `uv`, its versions pinned in a lock file.
-  `train.py` fits a model and writes its weights as text, with progress and the held-out
-  foresight. Fixed seeds and PyTorch's deterministic mode make a run repeatable on the
-  same machine.
+  `stage_a.py` and `stage_b.py` fit the two stages and write their weights as text, with
+  progress and the held-out foresight; `generation.sh` runs one generation of stage C; and
+  `netcheck.py` compares Rust's scores with PyTorch's. Fixed seeds and PyTorch's
+  deterministic mode make a run repeatable on the same machine.
 - `bot/src/net.rs`: the model, read from that text file, as plain functions.
-- A weights file can name a model, for example `model bot/models/b1.txt`, and the
-  evaluation uses it in place of the parts.
+- A weights file can name a model, `model c0` for `bot/models/c0.txt`, and the evaluation
+  uses it in place of the parts. The file's other weights still value the privates in the
+  auction (`auction.rs`).
 - A test checks that Rust and Python score a handful of positions the same, to within
   rounding.
 
@@ -135,4 +156,6 @@ Python is needed only to train.
 ## Decided
 
 - Training in Python with PyTorch; the bot runs the model in Rust.
-- The human games train the model, weighted up, with about 40 held out for testing.
+- The human games test the model and do not train it.
+- Stage C matters more than a stage B that beats `base` on `base`'s own games: the model's
+  blunders are best taught by games that punish them.

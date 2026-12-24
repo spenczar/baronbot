@@ -3,3 +3,4 @@ traces/big-*
 *.tmp
 target/
 games/human/
+data/

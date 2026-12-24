@@ -2,7 +2,7 @@
 
 use sim::{Move, Round, State};
 
-use crate::eval::{Score, Weights, evaluate, horizon};
+use crate::eval::{Root, Score, Weights, evaluate, root};
 use crate::player::{self, Brain, Player, decider, playable};
 use crate::rng::Rng;
 
@@ -95,7 +95,7 @@ impl Line {
 pub fn search(s: &State, bot: &Bot, rng: &mut Rng) -> Vec<Line> {
     let key = turn_key(s);
     let me = key.player;
-    let horizon = horizon(s, &bot.weights);
+    let root = root(s, &bot.weights);
     let mut done: Vec<Line> = Vec::new();
     let mut open: Vec<(State, Line)> = vec![(
         *s,
@@ -127,7 +127,7 @@ pub fn search(s: &State, bot: &Bot, rng: &mut Rng) -> Vec<Line> {
             for &m in &cands {
                 let mut child = *st;
                 child.apply(m);
-                let score = evaluate(&child, me, &bot.weights, horizon);
+                let score = evaluate(&child, me, &bot.weights, &root);
                 let ended = child.over() || turn_key(&child) != key;
                 if ended || depth + 1 == MAX_DEPTH {
                     let mut l = *line;
@@ -190,7 +190,7 @@ pub fn choose(s: &State, legal: &[Move], bot: &Bot, rng: &mut Rng) -> Move {
 pub fn look_ahead(s: &State, lines: Vec<Line>, bot: &Bot, rng: &mut Rng) -> Vec<(Line, Vec<Move>)> {
     let mut lines: Vec<(Line, Vec<Move>)> = lines.into_iter().map(|l| (l, Vec::new())).collect();
     let me = decider(s);
-    let root_horizon = horizon(s, &bot.weights);
+    let at_root = root(s, &bot.weights);
     let reply = Player {
         brain: Brain::Bot(Bot {
             beam: bot.reply_beam,
@@ -228,8 +228,11 @@ pub fn look_ahead(s: &State, lines: Vec<Line>, bot: &Bot, rng: &mut Rng) -> Vec<
             }
         }
         // time spent in the replies counts, and leaves at different depths compare fairly
-        let h = (root_horizon - ors_done as f64).max(0.0);
-        line.score = evaluate(&st, me, &bot.weights, h);
+        let r = Root {
+            horizon: (at_root.horizon - ors_done as f64).max(0.0),
+            ..at_root
+        };
+        line.score = evaluate(&st, me, &bot.weights, &r);
         line.value = line.score.total();
         if bot.noise != 0.0 {
             line.value *= 1.0 + bot.noise * (2.0 * rng.float() - 1.0);

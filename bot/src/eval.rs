@@ -13,6 +13,7 @@ use sim::{
     State, same_track,
 };
 
+use crate::net;
 use crate::rng::mix;
 
 /// The parts of the evaluation, in the order they are built.
@@ -33,6 +34,18 @@ pub const GROWTH: usize = 4;
 pub const FRONTIER: usize = 5;
 pub const RIVALS: usize = 6;
 pub const NPARTS: usize = PARTS.len();
+/// A score's slots: the parts, then a learned model's (`Weights::model`).
+pub const SCORE_NAMES: [&str; NPARTS + 1] = [
+    "worth",
+    "income",
+    "train_life",
+    "price",
+    "growth",
+    "frontier",
+    "rivals",
+    "model",
+];
+pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
 pub const SETTINGS: [&str; 3] = ["pay_rate", "train_rate", "cash_rate"];
@@ -65,6 +78,10 @@ const BROWN: u8 = 3;
 pub struct Weights {
     pub parts: [f64; NPARTS],
     pub settings: [f64; NSETTINGS],
+    /// A learned model that scores positions in place of the parts, numbered by
+    /// `net::load`; 0 for none. The parts and settings still value the privates in the
+    /// auction and set the horizon.
+    pub model: u8,
 }
 
 impl Weights {
@@ -74,6 +91,7 @@ impl Weights {
         let mut w = Weights {
             parts: [0.0; NPARTS],
             settings: DEFAULT_SETTINGS,
+            model: 0,
         };
         for line in text.lines() {
             let line = line.split('#').next().unwrap().trim();
@@ -88,7 +106,17 @@ impl Weights {
         Ok(w)
     }
 
+    /// `model NAME` loads `bot/models/NAME.txt`, or the file at a path.
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
+        if name == "model" {
+            let path = if value.contains('/') {
+                std::path::PathBuf::from(value)
+            } else {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("models/{value}.txt"))
+            };
+            self.model = net::load(&path)?;
+            return Ok(());
+        }
         let v: f64 = value
             .parse()
             .map_err(|_| format!("bad value for {name}: {value}"))?;
@@ -106,7 +134,7 @@ impl Weights {
 /// A position's score for one player, part by part, each already weighted. The rivals part
 /// is the deduction for the best rival.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Score(pub [f64; NPARTS]);
+pub struct Score(pub [f64; NPARTS + 1]);
 
 impl Score {
     pub fn total(&self) -> f64 {
@@ -144,6 +172,27 @@ pub fn ors_left(s: &State, train_rate: f64) -> f64 {
 /// until a stock price reached 450. A position whose end is fixed, by Purple, counts that.
 pub fn horizon(root: &State, w: &Weights) -> f64 {
     ors_left(root, w.settings[TRAIN_RATE])
+}
+
+/// What a search's evaluations take from its root position, so that one turn's moves cannot
+/// change how every position is judged: the operating rounds left (`horizon`), and a
+/// model's part weights, which its gate sets from the root's game. A gate read at each
+/// position was fooled as the depot's horizon was: a bot behind made the game look young,
+/// so that the model doubted everyone's lead, by running its trains for nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct Root {
+    pub horizon: f64,
+    pub weights: [f32; NPARTS],
+}
+
+pub fn root(s: &State, w: &Weights) -> Root {
+    let horizon = horizon(s, w);
+    let weights = if w.model != 0 {
+        net::get(w.model).root_weights(s, horizon)
+    } else {
+        [0.0; NPARTS]
+    };
+    Root { horizon, weights }
 }
 
 /// The rest of the game as a position pictures it: how many operating rounds are left, and
@@ -400,6 +449,20 @@ impl<'a> Map<'a> {
             rev as f64
         })
     }
+}
+
+/// Each company's best run now with its own trains, 0 for one without trains or a home
+/// token, from the same cache as the evaluation's.
+pub fn company_runs(s: &State) -> [f64; NCORPS] {
+    let mut map = Map::new(s);
+    let mut out = [0.0; NCORPS];
+    for (c, x) in out.iter_mut().enumerate() {
+        let k = &s.corps[c];
+        if k.ntrains > 0 && k.tok_hex[0] != NONE {
+            *x = map.revenue(c, &k.trains[..k.ntrains as usize]);
+        }
+    }
+    out
 }
 
 /// The cheapest train a company could buy from the depot now.
@@ -812,6 +875,12 @@ fn standings(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYER
     v
 }
 
+/// Each player's unweighted value for every part the weights turn on, rivals aside: the
+/// hand-made evaluation's inputs to a learned one (`features`).
+pub fn part_values(s: &State, w: &Weights, horizon: f64) -> [[f64; NPARTS]; MAX_PLAYERS] {
+    standings(s, w, horizon)
+}
+
 /// Each player's own score, every part but rivals, weighted: who the evaluation thinks is
 /// ahead (`diagnose`).
 pub fn standing_totals(s: &State, w: &Weights, horizon: f64) -> [f64; MAX_PLAYERS] {
@@ -823,8 +892,21 @@ pub fn standing_totals(s: &State, w: &Weights, horizon: f64) -> [f64; MAX_PLAYER
     out
 }
 
-/// Player `me`'s score at `s`, with `horizon` from the search's root (`horizon`).
-pub fn evaluate(s: &State, me: usize, w: &Weights, horizon: f64) -> Score {
+/// Player `me`'s score at `s`, judged as from the search's `root`. With a model, it is the
+/// model's predicted share of the final worth less the best rival's, in thousandths: the
+/// learned form of worth and rivals.
+pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
+    let horizon = root.horizon;
+    if w.model != 0 {
+        let shares = net::get(w.model).shares(s, root);
+        let best = (0..s.n())
+            .filter(|&p| p != me)
+            .map(|p| shares[p])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let mut out = Score::default();
+        out.0[MODEL] = 1000.0 * (shares[me] - best);
+        return out;
+    }
     let st = standings(s, w, horizon);
     let own = |p: usize| -> f64 { (0..RIVALS).map(|i| w.parts[i] * st[p][i]).sum() };
     let mut out = Score::default();

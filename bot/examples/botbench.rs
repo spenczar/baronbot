@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use bot::eval::{evaluate, horizon};
+use bot::eval::{evaluate, root};
 use bot::player::{Brain, Player, decider, decision_rng};
 use bot::search;
 use bot::starts::read_trace;
@@ -117,13 +117,13 @@ fn main() {
         legal.clear();
         s.legal(&mut legal);
         let me = decider(s);
-        let h = horizon(s, &bot.weights);
+        let r = root(s, &bot.weights);
         for &m in legal.iter().take(8) {
             let m = if m.ranged() { m.amount(m.lo()) } else { m };
             let mut child = *s;
             child.apply(m);
             let t = Instant::now();
-            std::hint::black_box(evaluate(&child, me, &bot.weights, h));
+            std::hint::black_box(evaluate(&child, me, &bot.weights, &r));
             eval.times.push(t.elapsed());
         }
     }

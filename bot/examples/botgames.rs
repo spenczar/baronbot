@@ -4,6 +4,8 @@
 //! Each game borrows a seed, players and setup from a trace header (`--from`, default
 //! traces/random.txt.gz), so that its setups come from the engine's draws. Seat i of game k
 //! is played by `--seats` entry (separated by colons) (i + k) mod the number of entries.
+//! `--explore P` makes each decision with a choice a random legal move with probability P,
+//! so training data for a learned evaluation covers positions the bots would not reach.
 
 #[path = "../../sim/tests/common/mod.rs"]
 mod common;
@@ -12,8 +14,12 @@ use std::io::Write as _;
 
 use bot::fair::deal_seed;
 use bot::player::{Player, choose, decider, decision_rng, playable};
+use bot::rng::{Rng, mix};
 use bot::search::candidates;
 use sim::{Move, State};
+
+/// Explores the moves a seat would not make, with probability `EXPLORE` per decision.
+static EXPLORE: std::sync::OnceLock<(f64, Player)> = std::sync::OnceLock::new();
 
 fn play(g: &common::Game, name: &str, seats: &[&Player], deal: u64, max: usize) -> String {
     let setup = common::setup_of(g);
@@ -42,8 +48,17 @@ fn play(g: &common::Game, name: &str, seats: &[&Player], deal: u64, max: usize) 
         }
         let p = decider(&s);
         let mut rng = decision_rng(deal, i, seats[p].salt);
+        let seat = match EXPLORE.get() {
+            Some((rate, random))
+                if (buf.len() > 1 || buf[0].ranged())
+                    && Rng::new(mix(mix(deal, i as u64), 0xe7)).float() < *rate =>
+            {
+                random
+            }
+            _ => seats[p],
+        };
         let chosen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            choose(&s, &buf, seats[p], &mut rng)
+            choose(&s, &buf, seat, &mut rng)
         }));
         let Ok(m) = chosen else {
             // the search applied a move the simulator cannot: find the line that does it
@@ -102,6 +117,10 @@ fn main() {
             "--a" => a = Some(v),
             "--b" => b = Some(v),
             "--players" => nplayers = v.parse().unwrap(),
+            "--explore" => {
+                let random = Player::parse("random").unwrap();
+                EXPLORE.set((v.parse().unwrap(), random)).ok();
+            }
             x => panic!("unknown option {x}"),
         }
     }

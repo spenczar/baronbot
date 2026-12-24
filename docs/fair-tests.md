@@ -448,3 +448,49 @@ which lost by nine points before, wins by ten:
 So `base` becomes worth, income and price 0.5. Its share of the final worth hardly moves,
 33.4% to 33.9%: it wins more often, by less. Bots that all value price end nearly every
 game at 450, 2,127 of 2,202 in the last test, where people's end in Purple.
+
+## A learned evaluation
+
+Stages A and B of `docs/03-learned-evaluation.md`, at commit a1de801 with the step's code
+not yet committed and before the price fix above, so `base` here is worth and income. The
+data: 20,000 games of `base` self-play with one decision in twenty made at random
+(`botgames --explore 0.05`), their positions sampled by `positions`, and the 187 human
+games.
+
+**Stage A**, the parts' weights fitted to each player's share of the final worth
+(`learn/stage_a.py`): worth 1, income 1.49, train life 0.73, price 0.25, growth −1.33,
+frontier 1.40 (`bot/weights/learned-a.txt`).
+
+| test | win | even |
+|---|---|---|
+| learned-a against base | 36.3% ± 1.0 | 33.3% |
+| the same, seed 2 | 38.2% ± 1.1 | 33.3% |
+| the same, four players | 26.6% ± 0.9 | 25.0% |
+| fitted to who won instead of to shares | 30.5% ± 1.0 | 33.3% |
+
+Its foresight was no better than base's, 60.4% against 63.5% on the 37 held-out human
+games, and the fit to who won foresaw better and lost: foresight is a weak guide to play.
+Its win is in the auction. The same weights run as a model win 36.8% ± 1.0 bidding with
+stage A's weights and 28.7% ± 0.9 bidding with base's: the higher income weight values
+privates half as much again, and that is worth eight points. So a model is named with
+the hand-made weights it bids with, `learned-a,model=c0`.
+
+**Stage B**, networks (`learn/stage_b.py`), each against base:
+
+| model | deals | win |
+|---|---|---|
+| a network over each player's features, scoring own share | 20 | 8.3% ± 3.3 |
+| the same, own share less the best rival's | 20 | 10.0% ± 3.5 |
+| the parts weighted by a gate over the game's features | 20 | 3.3% ± 2.3 |
+| stage A's form plus a residual network | 20 | 3.3% ± 2.3 |
+| a gate over the phase, depot and round only | 734 | 30.3% ± 1.0 |
+| the same, judged from the root | 734 | 32.7% ± 1.0 |
+
+They foresaw as well as base or better, the last 66.6% against 63.5%, and played far
+worse. The network alone chose blunders it had never seen, buying a share from the IPO and
+selling it straight back. The gated model ran its trains for nothing: the gate had learned
+that a game with little revenue is young, and in a young game it doubted everyone's lead,
+so a bot that was behind made the game look young. Judging from the root (`eval::Root`),
+as base's horizon already does, put the gate's weights out of the bot's reach and gained
+2.4 points. What else a model can be fooled by, only games that punish it can teach, which
+is stage C.

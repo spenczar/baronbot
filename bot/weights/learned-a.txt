@@ -1,0 +1,9 @@
+# Stage A: the parts' weights fitted to how games end (learn/stage_a.py),
+# scaled so worth is 1. Data: ../data/human ../data/self-1
+worth 1.0000
+income 1.4944
+train_life 0.7325
+price 0.2497
+growth -1.3346
+frontier 1.3963
+rivals 1

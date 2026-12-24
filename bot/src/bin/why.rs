@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use bot::eval::{PARTS, horizon, outlook_lines};
+use bot::eval::{MODEL, PARTS, SCORE_NAMES, horizon, outlook_lines};
 use bot::player::{Brain, Player, decider, decision_rng};
 use bot::search::{look_ahead, search};
 use bot::starts::read_trace;
@@ -77,10 +77,17 @@ fn main() {
     } else {
         lines.into_iter().map(|l| (l, Vec::new())).collect()
     };
-    let used: Vec<usize> = (0..PARTS.len())
-        .filter(|&i| bot.weights.parts[i] != 0.0)
+    let used: Vec<usize> = if bot.weights.model != 0 {
+        vec![MODEL]
+    } else {
+        (0..PARTS.len())
+            .filter(|&i| bot.weights.parts[i] != 0.0)
+            .collect()
+    };
+    let head: Vec<String> = used
+        .iter()
+        .map(|&i| format!("{:>10}", SCORE_NAMES[i]))
         .collect();
-    let head: Vec<String> = used.iter().map(|&i| format!("{:>10}", PARTS[i])).collect();
     println!("{:>10} {}  moves", "value", head.join(" "));
     for (l, replies) in lines.iter().take(top) {
         let parts: Vec<String> = used

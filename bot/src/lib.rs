@@ -4,6 +4,8 @@
 pub mod auction;
 pub mod eval;
 pub mod fair;
+pub mod features;
+pub mod net;
 pub mod player;
 pub mod rng;
 pub mod search;
