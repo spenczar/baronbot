@@ -1468,7 +1468,7 @@ impl State {
 
     // ---- ferry ---------------------------------------------------------------
 
-    fn ferry_cost(&self, c: usize) -> i32 {
+    pub(crate) fn ferry_cost(&self, c: usize) -> i32 {
         if self.companies[LS as usize].owner == BY_CORP + c as u8
             && !self.companies[LS as usize].closed
         {
@@ -1581,7 +1581,7 @@ impl State {
         v
     }
 
-    fn trade_price(&self, old: usize, new: usize) -> u16 {
+    pub(crate) fn trade_price(&self, old: usize, new: usize) -> u16 {
         let d = TRAIN_DISCOUNT[new]
             .iter()
             .find(|&&(o, _)| o as usize == old)
