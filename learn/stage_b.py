@@ -235,6 +235,9 @@ def main():
             P=torch.tensor(c.players[:, :, cols], dtype=torch.float32),
             M=torch.tensor(c.mask()), me=torch.tensor(c.col("me").astype(np.int64)),
             stock=c.col("round")[first] == 1,
+            # the person's turn is last when it was none of the search's lines, added after
+            # them (or, now and then, the same as the last line kept)
+            added=chosen == per - 1,
             train=np.flatnonzero(~held & ~cvalid), valid=np.flatnonzero(cvalid),
             test=np.flatnonzero(held))
         print(f"{nd} decisions of people: {len(ch['train'])} training, {len(ch['valid'])} "
@@ -284,7 +287,9 @@ def main():
                 hit[k:k + 4096] = (z.argmax(1) == ch["chosen"][part]).numpy()
         st = ch["stock"][dix]
         bot = ch["chosen"][dix].numpy() == 0
-        return loss / len(dix), hit.mean(), hit[st].mean(), hit[~st].mean(), bot.mean()
+        added = ch["added"][dix]
+        return (loss / len(dix), hit.mean(), hit[st].mean(), hit[~st].mean(), bot.mean(),
+                hit[~added].mean(), hit[added].mean(), added.mean())
 
     def run(idx):
         x = None
@@ -332,10 +337,12 @@ def main():
     def choice_line():
         if ch is None:
             return ""
-        loss, hit, st, op, bot = choice_report(ch["test"])
+        loss, hit, st, op, bot, among, added, share = choice_report(ch["test"])
         return (f"; people's choices held out: loss {loss:.4f}, best {100 * hit:.1f}% "
-                f"(stock {100 * st:.1f}%, operating {100 * op:.1f}%; generating bot "
-                f"{100 * bot:.1f}%), sharpness {log_sharp.exp().item():.0f}")
+                f"(stock {100 * st:.1f}%, operating {100 * op:.1f}%; among the search's lines "
+                f"{100 * among:.1f}%, added to them {100 * added:.1f}%, {100 * share:.0f}% "
+                f"added; generating bot {100 * bot:.1f}%), sharpness "
+                f"{log_sharp.exp().item():.0f}")
 
     best = (float("inf"), 0, None)
     if a.init:

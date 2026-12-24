@@ -25,7 +25,8 @@
 # until base's auction learned the same (bid_rate). Against a different AUCTION, the test
 # against it, which bids alike, is the one that measures the model. OLD (default 0.25): the
 # fraction kept of the games from before the last two generations; SELF_KEEP (default 0.1),
-# of base's own games, once they are. From generation 1 on, cK
+# of base's own games, once they are. FEATURES (default all; old for c0 to c3 and the
+# models after them): the features models read (`stage_b.py --features`). From generation 1 on, cK
 # starts from c(K-1) and trains 3 epochs, not 12 from scratch: training on every game so far
 # grew past memory (generation 3's took 156 minutes, its games 84), and the epochs after the
 # first barely moved the validation loss. The old games, cut down, still keep the model from
@@ -41,6 +42,7 @@ DEALS=${DEALS:-734}
 BASE=${BASE:-base}
 AUCTION=${AUCTION:-$BASE}
 OLD=${OLD:-0.25}
+FEATURES=${FEATURES:-all}
 SELF_KEEP=${SELF_KEEP:-0.1}
 bot() { echo "$AUCTION,model=c$1"; }
 new=$(bot $((k - 1)))
@@ -97,7 +99,8 @@ log=$DATA/gen-$k.log
     echo "training on $DATA/human$data $init"
     # shellcheck disable=SC2086
     (cd learn && uv run python stage_b.py "$DATA/human" $data --gate 32 --residual 64 \
-        --decay 0.01 $init --out "../bot/models/c$k.txt") 2>&1 | grep -v Warning
+        --decay 0.01 --features "$FEATURES" $init --out "../bot/models/c$k.txt") 2>&1 \
+        | grep -v Warning
     echo "fair tests, $(date)"
     "$BIN/fairtest" --deals "$DEALS" --a "$(bot "$k")" --b "$BASE"
     if [ "$AUCTION" != "$BASE" ]; then

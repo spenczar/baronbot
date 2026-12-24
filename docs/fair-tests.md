@@ -512,6 +512,62 @@ Its blunders are in the stock rounds. In the first, with cash to spend, it rates
 above every share, where base buys at once and so its games hardly show what an idle
 first stock round costs. Generation 1 plays c0 against base so that they do.
 
+**Generations 1 to 3**, each playing 20,000 games with seats c(K−1), base and c(K−2),
+then training on every game so far:
+
+| A, against copies of the frozen base | win | share | against the generation before | even |
+|---|---|---|---|---|
+| c1 | 9.1% ± 0.6 | 28.5% | 24.3% ± 0.9 | 33.3% |
+| c2 | 10.3% ± 0.6 | 29.2% | 32.9% ± 1.0 | 33.3% |
+| c3 | 13.9% ± 0.7 | 30.0% | 37.9% ± 1.1 | 33.3% |
+
+Passing in the first stock round turned out not to be what loses: played out by base,
+passing there is even with base's buy or slightly better. What loses is selling from the
+second stock round on and sitting on the cash. By the fourth, c0's seat holds 509 in cash
+and 8 shares where base's hold 53 and 16. Taking voluntary sells out of the model's
+search lifts c3 from 15.0% to 22.7% over 300 games, and costs base nothing. The models
+are right about base's games, where a share is worth about its price in cash because base
+spends the cash at once (a share swapped for cash through an operating round costs 0.0016
+of the final worth there; c0 predicts 0.0019). They are wrong about their own, where the
+cash sits. A position cannot say who holds the cash, so only games the models play on
+themselves can teach them: from generation 4 the newest model has two seats of three
+(`learn/generation.sh`).
+
+## Features and people's choices
+
+Models trained from scratch on one mix of the games so far (generation 3's whole, three
+quarters of generation 2's, half of generation 1's, 15% of base's self-play), 8 epochs,
+each against base. "New features" adds 13 game features (tiles left by colour and kind,
+shares for sale) and 6 player features (log cash, the gap to the richest rival, passed,
+companies sold this round, what is left to buy, the cash past it) (`bot/src/features.rs`).
+"Choices" adds people's choices (`bin/choices`, `stage_b.py --choices`): at 130,414
+decisions in the 241 human games, the person's turn against up to 16 turns base's search
+weighs, with this weight against the outcomes. "Picked" is how often the model scores the
+person's turn best on the 37 held-out games; base's search picks it 38.6% of the time.
+
+| model | picked | foresight, self-play | win | share | even |
+|---|---|---|---|---|---|
+| old features | 42.0% | 63.8% | 12.0% ± 0.7 | 29.7% | 33.3% |
+| the same, seed 2 | 43.3% | 63.9% | 13.6% ± 0.7 | 29.5% | 33.3% |
+| the same, seed 3 | 43.5% | 63.9% | 11.9% ± 0.7 | 29.3% | 33.3% |
+| new features | 43.6% | 64.1% | 10.8% ± 0.6 | 30.0% | 33.3% |
+| the same, seed 2 | 44.2% | 63.9% | 11.1% ± 0.7 | 29.3% | 33.3% |
+| the same, seed 3 | 43.8% | 64.0% | 12.3% ± 0.7 | 29.3% | 33.3% |
+| new features, residual 256 | 44.2% | 63.5% | 7.8% ± 0.6 | 27.8% | 33.3% |
+| new features, choices 0.03 | 63.0% | 61.5% | 9.4% ± 0.6 | 29.7% | 33.3% |
+| new features, choices 0.1 | 63.4% | 59.1% | 4.6% ± 0.4 | 28.1% | 33.3% |
+| new features, choices 0.3 | 63.2% | 56.5% | 2.6% ± 0.3 | 26.4% | 33.3% |
+| new features, choices 1 | 62.8% | 54.5% | 1.2% ± 0.2 | 25.1% | 33.3% |
+| old features, choices 1 | 55.8% | 54.3% | 2.4% ± 0.3 | 24.9% | 33.3% |
+
+The new features change nothing: 11.4% against 12.5% over three seeds, within what seeds
+alone move. A residual four times as wide loses more. People's choices make a model agree
+with people far more often, even where the person's turn is one of base's own lines (56%
+to 70%), and play worse the more they weigh, down to 1.2%. They cost it foresight, and the
+search prunes half-finished turns on the same scores. A person's turn is part of a plan the
+bot will not carry on: the model learns what such turns look like, and the bot, searching
+one turn, buys the look without the plan. The code stays for later use, off by default.
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned
