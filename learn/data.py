@@ -47,11 +47,21 @@ class Data:
                     self.game_names, self.player_names, self.local[rows])
 
 
+def keep(local, fraction):
+    """True for about `fraction` of the games, by a hash of their numbers that is not
+    `bucket`'s, so a file cut down keeps its held-out games in proportion."""
+    h = (local.astype(np.uint64) * np.uint64(0xD1B54A32D192ED03)) >> np.uint64(40)
+    return (h % np.uint64(1 << 20)).astype(np.float64) < fraction * (1 << 20)
+
+
 def load(*prefixes):
     """Reads and joins data files, numbering games apart. The files are mapped, and each
-    column copied once into arrays made to fit them all."""
+    column copied once into arrays made to fit them all. `PREFIX:FRACTION` keeps that
+    fraction of a file's games: older generations' games, cut down, leave room for the
+    newest in memory."""
     raws = []
-    for prefix in prefixes:
+    for arg in prefixes:
+        prefix, _, fraction = arg.partition(":")
         head = {}
         with open(prefix + ".txt") as f:
             for line in f:
@@ -60,6 +70,8 @@ def load(*prefixes):
                     head[k] = v
         width = int(head["width"])
         raw = np.memmap(prefix + ".f32", dtype="<f4", mode="r").reshape(-1, width)
+        if fraction:
+            raw = raw[np.flatnonzero(keep(raw[:, 0].astype(np.int64), float(fraction)))]
         raws.append((raw, head["game"].split(), head["player"].split()))
     _, game_names, player_names = raws[0]
     nm, ng, np_ = len(META), len(game_names), len(player_names)

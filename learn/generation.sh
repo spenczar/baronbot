@@ -19,7 +19,12 @@
 # (default BASE). The auction is worth as much as the evaluation: stage A's weights, which
 # value privates' income more, won 36.8% with a model and 28.7% with the base of the time,
 # until base's auction learned the same (bid_rate). Against a different AUCTION, the test
-# against it, which bids alike, is the one that measures the model.
+# against it, which bids alike, is the one that measures the model. OLD (default 0.25): the
+# fraction kept of the games from before the last two generations. From generation 1 on, cK
+# starts from c(K-1) and trains 3 epochs, not 12 from scratch: training on every game so far
+# grew past memory (generation 3's took 156 minutes, its games 84), and the epochs after the
+# first barely moved the validation loss. The old games, cut down, still keep the model from
+# forgetting what they taught.
 set -eu
 set -o pipefail
 k=$1
@@ -30,6 +35,7 @@ SELF=${SELF:-6}
 DEALS=${DEALS:-734}
 BASE=${BASE:-base}
 AUCTION=${AUCTION:-$BASE}
+OLD=${OLD:-0.25}
 bot() { echo "$AUCTION,model=c$1"; }
 new=$(bot $((k - 1)))
 if [ "$k" -ge 2 ]; then old=$(bot $((k - 2))); else old=$BASE; fi
@@ -59,12 +65,20 @@ log=$DATA/gen-$k.log
     fi
     data=""
     for f in "$DATA"/self-*.f32 "$DATA"/gen-*.f32; do
-        if [ -e "$f" ]; then data="$data ${f%.f32}"; fi
+        if [ ! -e "$f" ]; then continue; fi
+        # generation 0's games are the self-* files
+        case $f in
+        */self-*) g=0 ;;
+        *) g=${f##*/gen-} && g=${g%.f32} ;;
+        esac
+        if [ "$g" -ge $((k - 1)) ]; then data="$data ${f%.f32}"; else data="$data ${f%.f32}:$OLD"; fi
     done
-    echo "training on $DATA/human$data"
+    init=""
+    if [ "$k" -ge 1 ]; then init="--init ../bot/models/c$((k - 1)).txt"; fi
+    echo "training on $DATA/human$data $init"
     # shellcheck disable=SC2086
     (cd learn && uv run python stage_b.py "$DATA/human" $data --gate 32 --residual 64 \
-        --decay 0.01 --out "../bot/models/c$k.txt") 2>&1 | grep -v Warning
+        --decay 0.01 $init --out "../bot/models/c$k.txt") 2>&1 | grep -v Warning
     echo "fair tests, $(date)"
     "$BIN/fairtest" --deals "$DEALS" --a "$(bot "$k")" --b "$BASE"
     if [ "$AUCTION" != "$BASE" ]; then

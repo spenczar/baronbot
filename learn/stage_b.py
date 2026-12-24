@@ -89,6 +89,40 @@ def write_layers(f, seq, first=None):
             f.write(" ".join(f"{v:.9g}" for v in b) + "\n")
 
 
+def read_layers(lines, k, seq, first=None):
+    """The inverse of `write_layers`, from line `k`; returns the line after."""
+    for i, layer in enumerate(seq):
+        if not isinstance(layer, nn.Linear):
+            continue
+        nin, nout = map(int, lines[k].split()[1:])
+        w = np.array([r.split() for r in lines[k + 1:k + 1 + nout]], dtype=np.float32)
+        b = np.array(lines[k + 1 + nout].split(), dtype=np.float32)
+        if i == 0 and first is not None:
+            w = w[:, first]
+        assert w.shape == tuple(layer.weight.shape), "a model of another shape"
+        layer.weight.data = torch.tensor(w)
+        layer.bias.data = torch.tensor(b)
+        k += nout + 2
+    return k
+
+
+def read_model(path, model, read):
+    """Loads a model file into `model`, for a warm start; returns its mean and std, which
+    the residual's weights were trained against."""
+    lines = open(path).read().splitlines()
+    assert lines[0] == "net 2"
+    field = {ln.split()[0]: ln.split()[1:] for ln in lines if ln and ln[0].isalpha()}
+    mean = np.array(field["mean"], dtype=np.float32)
+    std = np.array(field["std"], dtype=np.float32)
+    model.weights.data = torch.tensor(np.array(field["weights"], dtype=np.float32))
+    for name, first in [("gate", read), ("residual", None)]:
+        seq = getattr(model, name)
+        assert (seq is None) == (name not in field), f"{name} in one model, not the other"
+        if seq is not None:
+            read_layers(lines, lines.index(name) + 1, seq, first)
+    return mean, std
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("data", nargs="+")
@@ -97,7 +131,9 @@ def main():
     ap.add_argument("--gate-on", choices=["all", "coarse"], default="all")
     ap.add_argument("--residual", type=int, default=0)
     ap.add_argument("--plain", action="store_true", help="no parts: the residual alone")
-    ap.add_argument("--epochs", type=int, default=12)
+    ap.add_argument("--epochs", type=int, help="default 12, or 3 from --init")
+    ap.add_argument("--init", help="start from this model file, keeping its normalisation: "
+                    "a generation goes on from the last, rather than relearning everything")
     ap.add_argument("--batch", type=int, default=2048)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--decay", type=float, default=0.0, help="AdamW weight decay")
@@ -107,6 +143,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--target", choices=["share", "win"], default="share")
     a = ap.parse_args()
+    if a.epochs is None:
+        a.epochs = 3 if a.init else 12
     torch.manual_seed(a.seed)
     torch.use_deterministic_algorithms(True)
     rng = np.random.default_rng(a.seed)
@@ -139,6 +177,9 @@ def main():
           f"{test_s.sum()} held-out self-play", flush=True)
 
     model = Model(n, len(read), 0 if a.plain else a.gate, a.residual, a.plain)
+    if a.init:
+        mean, std = read_model(a.init, model, read)
+        assert len(mean) == n, "a model with other inputs"
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=a.lr,
                             weight_decay=a.decay)
     gm, gs = mean[2 * np_:2 * np_ + ng][read], std[2 * np_:2 * np_ + ng][read]
@@ -180,6 +221,10 @@ def main():
     steps = a.epochs * -(-len(rows) // a.batch)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
     best = (float("inf"), 0, None)
+    if a.init:
+        model.eval()
+        best = (report(valid)[0], 0, copy.deepcopy(model.state_dict()))
+        print(f"epoch 0, {a.init}: choosing {best[0]:.4f}", flush=True)
     for epoch in range(a.epochs):
         model.train()
         order = rng.permutation(rows)
@@ -221,7 +266,7 @@ def main():
             f.write("net 2\n")
             f.write(f"# Stage B (learn/stage_b.py): data {' '.join(a.data)}, seed {a.seed}, "
                     f"gate {a.gate} on {a.gate_on}, residual {a.residual}, plain {a.plain}, "
-                    f"epoch {best[1]} of {a.epochs}, human weight {a.human_weight}, "
+                    f"epoch {best[1]} of {a.epochs}, init {a.init}, human weight {a.human_weight}, "
                     f"decay {a.decay}, target {a.target}\n")
             f.write(f"inputs {n}\n")
             f.write("mean " + " ".join(f"{v:.9g}" for v in mean) + "\n")
