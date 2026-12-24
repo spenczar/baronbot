@@ -349,9 +349,11 @@ the human deals.
 2. **Rivals beyond the leader.** `rivals_mean` of 0.25 and 0.5 against `base`. Done: 0.25
    won 36.7% ± 1.0, and `base` has it.
 3. **The planner.** `lay_joining`, `plans.rs`, `why --plans`, cover and reliability, the
-   blocks in `stats`, the cost in `botbench`. Fair-test reports stay byte-identical.
+   blocks in `stats`, the cost in `botbench`. Fair-test reports stay byte-identical. Done,
+   but for pairs of targets and tokens in plans, which the first planner leaves out.
 4. **The plans part.** `plans` of 0.25, 0.5 and 1 against `base`, with the best
-   `rivals_mean`; then `plan_lays` of 6 against 4.
+   `rivals_mean`; then `plan_lays` of 6 against 4. Done but for `plan_lays`: 1 won 35.5% ±
+   1.0, and `base` has it (`docs/fair-tests.md`, "Track plans").
 5. **Threats.** `threat` of 0.25 and 0.5 against the best of stage 4.
 6. **Steering.** `plan_slots=2` against 0, and `lay_cap` for the time it saves at no loss.
 7. **Features.** Stage C's data featured with and without plans, a model trained on each,

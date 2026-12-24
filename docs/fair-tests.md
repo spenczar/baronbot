@@ -549,3 +549,43 @@ spec, stage 2):
 | base,rivals_mean=0.5 | 33.3% ± 1.0 | 33.3% |
 
 So `base` has `rivals_mean 0.25`.
+
+## Track plans
+
+The plans part (the track plans spec, stages 3 and 4): at the root, each company's three
+plans, lays that take its track to a stop it cannot reach now (`bot/src/plans.rs`), and at
+each position each player's shares times the best plan's value per share, the gain of its
+run from the round it could be finished, less the terrain still to pay.
+
+| A, against copies of base | win | even |
+|---|---|---|
+| base,plans=0.25 | 34.0% ± 0.8 | 33.3% |
+| base,plans=0.5 | 33.9% ± 0.9 | 33.3% |
+| base,plans=1 | 35.5% ± 1.0 | 33.3% |
+| the same, seed 2 | 35.3% ± 0.9 | 33.3% |
+| the same, four players | 27.3% ± 0.9 | 25.0% |
+| base,plans=1.5 | 31.2% ± 0.9 | 33.3% |
+| base,plans=2 | 28.2% ± 0.9 | 33.3% |
+
+So `base` has `plans 1`. The gain is modest, and these games may hide most of what plans
+are for: among bots that value price, 2,186 of these 2,202 games end with a price at 450,
+in about 610 moves, where people's mostly end in Purple, so track two rounds out has
+little time to pay.
+
+How well plans foresee people's track (`diagnose --plans` on the 187 human games): 36.0%
+of people's lays on new track and 20.1% of their upgrades are on a hex of the company's
+plans, where the plans name 21.6% of the hexes it could lay on; 17.3% of their tokens go in
+a city on the way of some company's plans; and 23.7% of best plans were built in the rounds
+they gave themselves, running 19% more than planned when they were, with the trains bought
+since.
+
+Blocks per game on the 187 human deals (`stats`), people against `base` before plans:
+tokens that lower another company's run when they go down, 5.6 and 3.7; brown splits that
+do, 2.8 and 5.8; tokens or lays that lower the run of another company's best plan, 14.9
+and 12.4. People block with tokens half as often again as the bot, as the person who played
+it found, while it splits cities twice as often.
+
+What plans cost (`botbench`, with the machine busy playing games, so upper bounds), base
+against base with plans: an evaluation after one move, mean 26.3 µs to 53.9 µs; a decision,
+mean 2.3 to 7.2 ms; a decision at the start of an operating turn, mean 10.0 to 13.6 ms and
+slowest 279 to 145 ms.

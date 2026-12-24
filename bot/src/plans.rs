@@ -540,6 +540,16 @@ pub fn value(
     best
 }
 
+/// A plan's run at `s` once its lays still to make go down, 0 if it is cut: what a block
+/// takes from it shows here.
+pub fn plan_run(s: &State, c: usize, p: &Plan) -> f64 {
+    if progress(s, p).cut {
+        return 0.0;
+    }
+    let to_do: Vec<Lay> = p.lays().iter().copied().filter(|l| !done(s, l)).collect();
+    planned(s, &to_do).map_or(0.0, |u| run(&u, c))
+}
+
 /// A line for each of a company's plans: its lays, its target, its run and where it stands.
 pub fn describe(s: &State, c: usize, plans: &Plans) -> Vec<String> {
     use sim::data::HEX_NAMES;

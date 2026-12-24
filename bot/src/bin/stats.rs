@@ -10,9 +10,11 @@ use std::path::Path;
 
 use std::collections::HashMap;
 
+use bot::eval::{Weights, company_runs, horizon, settled};
+use bot::plans::{Plan, find, plan_run};
 use bot::player::decider;
 use bot::starts::read_trace;
-use sim::data::{COMPANY_NAMES, COMPANY_VALUE, NONE, PHASE_NAMES, TRAIN_NAMES};
+use sim::data::{BROWN_CITY_TILES, COMPANY_NAMES, COMPANY_VALUE, NONE, PHASE_NAMES, TRAIN_NAMES};
 use sim::{Kind, MAX_PLAYERS, Move, NCOMPANIES, NCORPS, NTRAINS, Round, State};
 
 /// Rounds shown in the round-by-round tables.
@@ -56,6 +58,11 @@ struct Game {
     sr_sold: Vec<f64>,
     lays: usize,
     tokens: usize,
+    /// tokens that lower another company's run when they go down, splits that do, and
+    /// tokens or lays that lower the run of another company's best plan
+    run_blocks: usize,
+    split_blocks: usize,
+    plan_blocks: usize,
     /// each private bought in the auction: the buyer's seat and the price
     bought: [Option<(usize, u32)>; NCOMPANIES],
     auction_moves: usize,
@@ -67,6 +74,11 @@ struct Game {
 /// The finished games of a set.
 fn fin(g: &[Game]) -> Vec<&Game> {
     g.iter().filter(|x| x.finished).collect()
+}
+
+/// Weights for the horizon plans are judged by: worth alone, which leaves the clock as it is.
+fn plain() -> Weights {
+    Weights::parse("worth 1").unwrap()
 }
 
 fn trains_held(s: &State) -> usize {
@@ -121,7 +133,37 @@ fn study(g: &bot::starts::TraceGame) -> Game {
         let before = trains_held(&s);
         let stock = s.depot;
         let round = s.round;
+        let split = m.kind() == Kind::Lay && BROWN_CITY_TILES.contains(&m.a());
+        let blocking =
+            (m.kind() == Kind::Token || m.kind() == Kind::Lay) && round == Round::Operating;
+        let watch = blocking.then(|| {
+            let h = horizon(&s, &plain());
+            let own = s.operator();
+            let runs = company_runs(&s);
+            let plans: Vec<(usize, Plan, f64)> = (0..NCORPS)
+                .filter(|&c| c != own)
+                .filter_map(|c| {
+                    let p = *find(&s, c, 4, h).list().first()?;
+                    Some((c, p, plan_run(&s, c, &p)))
+                })
+                .collect();
+            (own, runs, plans)
+        });
         s.apply(m);
+        if let Some((own, runs, plans)) = watch {
+            let after = settled(&s).unwrap_or(s);
+            let now = company_runs(&after);
+            let cut = (0..NCORPS).any(|c| c != own && now[c] < runs[c]);
+            if cut && m.kind() == Kind::Token {
+                out.run_blocks += 1;
+            }
+            if cut && split {
+                out.split_blocks += 1;
+            }
+            if plans.iter().any(|&(c, p, r)| plan_run(&after, c, &p) < r) {
+                out.plan_blocks += 1;
+            }
+        }
         let after = trains_held(&s);
         match m.kind() {
             Kind::Run => {
@@ -404,6 +446,18 @@ fn main() {
     t.row(
         "tokens per game",
         &each(&|g| num(mean(fin(g).iter().map(|x| x.tokens as f64)).0)),
+    );
+    t.row(
+        "tokens cutting a run",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.run_blocks as f64)).0)),
+    );
+    t.row(
+        "splits cutting a run",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.split_blocks as f64)).0)),
+    );
+    t.row(
+        "tokens, lays cutting a plan",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.plan_blocks as f64)).0)),
     );
 
     t.head("Pars");

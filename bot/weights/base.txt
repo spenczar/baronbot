@@ -4,10 +4,11 @@
 # (docs/fair-tests.md, "Price, once the first operating round withholds"). The auction weighs
 # a private's income a quarter more than the evaluation does ("The auction's own income").
 # The rivals part gives a quarter of its weight to the rivals other than the best ("Rivals
-# beyond the leader").
+# beyond the leader"). Track plans count at full weight ("Track plans").
 worth 1
 income 1
 price 0.5
+plans 1
 rivals 1
 bid_rate 1.25
 rivals_mean 0.25
