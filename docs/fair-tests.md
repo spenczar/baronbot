@@ -494,3 +494,24 @@ so a bot that was behind made the game look young. Judging from the root (`eval:
 as base's horizon already does, put the gate's weights out of the bot's reach and gained
 2.4 points. What else a model can be fooled by, only games that punish it can teach, which
 is stage C.
+
+## The auction's own income
+
+Stage A's higher income weight won it eight points in the auction (below, "A learned
+evaluation"), so the auction has its own weight now: `bid_rate` multiplies the income
+part where privates are valued (`eval::private_values`) and nowhere else. Against the
+base bot of the section above:
+
+| A, against copies of base | win | even |
+|---|---|---|
+| base,bid_rate=1.25 | 37.7% ± 1.1 | 33.3% |
+| the same, seed 2 | 37.5% ± 1.1 | 33.3% |
+| the same, four players | 28.5% ± 1.0 | 25.0% |
+| base,bid_rate=1.5 | 37.4% ± 1.1 | 33.3% |
+| the same, seed 2 | 36.6% ± 1.1 | 33.3% |
+| base,bid_rate=2 | 35.8% ± 1.0 | 33.3% |
+
+So `base` bids at 1.25. On the 187 human deals (`stats`) it pays 223 for the Nord minor,
+where people pay 169 and base paid 198, and about 224 for a major's shareholding, where
+people and base paid about 190. The cheap privates still go at face, where people pay up
+to 30% over it, and bidding takes 74 moves where people take 27.

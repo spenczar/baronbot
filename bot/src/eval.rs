@@ -48,7 +48,7 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 3] = ["pay_rate", "train_rate", "cash_rate"];
+pub const SETTINGS: [&str; 4] = ["pay_rate", "train_rate", "cash_rate", "bid_rate"];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
 pub const PAY_RATE: usize = 0;
@@ -56,7 +56,10 @@ pub const PAY_RATE: usize = 0;
 pub const TRAIN_RATE: usize = 1;
 /// what cash spent in the auction would have earned in the first stock round's shares, per F
 pub const CASH_RATE: usize = 2;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0];
+/// how much more than the evaluation the auction weighs a private's income
+/// (`private_values`)
+pub const BID_RATE: usize = 3;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -770,8 +773,9 @@ pub fn private_values(s: &State, w: &Weights, horizon: f64) -> [f64; NCOMPANIES]
     let later = 1.0 - 1.0 / (1.0 + w.settings[CASH_RATE]);
     for (co, x) in v.iter_mut().enumerate() {
         let face = COMPANY_VALUE[co] as f64;
-        let own = face + w.parts[INCOME] * o.private[co];
-        *x = face + w.parts[INCOME] * (bid_value(s, &o, co, 0.0) - face) - own * later;
+        let income = w.parts[INCOME] * w.settings[BID_RATE];
+        let own = face + income * o.private[co];
+        *x = face + income * (bid_value(s, &o, co, 0.0) - face) - own * later;
     }
     v
 }
