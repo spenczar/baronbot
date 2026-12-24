@@ -20,7 +20,7 @@ gave the same trace, byte for byte, for every game that shows its setup.
 
 Players can end a game early with the site's `end_game` action. It is not a move, so the
 trace stops just before it with `end`. The importer still checks the final worths there.
-Of the 187 games in the trace, 22 ended this way:
+Of the 187 games in the trace before December 24, 2026, 22 ended this way:
 
 - in the auction: 265684
 - in a stock round: 263576 (SR1), 259726 (SR2), 255129, 258843, 272403 (SR3), 256466,
@@ -30,9 +30,9 @@ Of the 187 games in the trace, 22 ended this way:
 
 ## Games left out
 
-Ten of the 197 games do not import:
+Thirteen of the 254 games do not import, leaving 241 in the trace:
 
-- 267107, 267522, 271217 and 273957 end before the setup shows: they replay under several
+- 244663, 246902, 247403, 267107, 267522, 271217 and 273957 end before the setup shows: they replay under several
   setups, and the importer cannot tell which one the seed drew. They are a position or two
   each and of no use.
 - 264681 (move 248), 267495 (move 360), 268738 (move 283), 271320 (move 213) and 273444
@@ -40,4 +40,6 @@ Ten of the 197 games do not import:
   chose D15, AG's home, before AG had operated. The site allows both, but rules 11.3.3 do
   not, and neither does the simulator (`docs/engine-quirks.md`).
 
-No game failed for any other reason, including the oldest, from game 249321 on.
+No game failed for any other reason, including the oldest, from game 237195 on. The
+fifty-seven games added on December 24, 2026, mostly older than 249321, are not counted in
+the list of endings by agreement above.
