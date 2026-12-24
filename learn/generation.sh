@@ -1,43 +1,61 @@
 #!/bin/sh
 # Stage C (docs/03-learned-evaluation.md): one generation of the learned evaluation.
 #     learn/generation.sh K
-# Plays games between the newest model, c(K-1), base and the model before it, writes their
-# positions, trains cK on every game so far, and fair-tests cK against base, against the
+# Plays games between the newest model, c(K-1), BASE and the model before it, writes their
+# positions, trains cK on every game so far, and fair-tests cK against BASE, against the
 # hand-made bot it bids like (AUCTION), and against c(K-1).
 # Playing against other bots, not only itself, is what shows a model its blunders: a
 # blunder every seat makes costs no seat anything.
 #
-# Generation 0 plays no games: c0 learns from base's self-play alone.
+# Generation 0 plays BASE against itself, SELF files of GAMES games (default 6), and c0
+# learns from those alone. Files already made are kept, so a stopped run carries on.
 #
 # Run from the repository's root, with c(K-1) in bot/models/. Settings from the
 # environment: BIN, the directory with the binaries (default target/release); DATA, where
-# the games and positions go (default data); GAMES (default 20000); DEALS, for the fair tests
-# (default 734); AUCTION, the weights a model bot bids with in the auction and judges its
-# horizon by (default base). The auction is worth as much as the evaluation: stage A's
-# weights, which value privates' income more, won 36.8% with a model and 28.7% with the
-# base of the time, until base's auction learned the same (bid_rate). Against a different
-# AUCTION, the test against it, which bids alike, is the one that measures the model.
+# the games and positions go (default data); GAMES (default 20000); DEALS, for the fair
+# tests (default 734); BASE, the hand-made bot (default base; a copy of its weights file,
+# named by path, keeps a run of generations on one base while base itself changes);
+# AUCTION, the weights a model bot bids with in the auction and judges its horizon by
+# (default BASE). The auction is worth as much as the evaluation: stage A's weights, which
+# value privates' income more, won 36.8% with a model and 28.7% with the base of the time,
+# until base's auction learned the same (bid_rate). Against a different AUCTION, the test
+# against it, which bids alike, is the one that measures the model.
 set -eu
 set -o pipefail
 k=$1
 BIN=${BIN:-target/release}
 DATA=$(cd "${DATA:-data}" && pwd)
 GAMES=${GAMES:-20000}
+SELF=${SELF:-6}
 DEALS=${DEALS:-734}
-AUCTION=${AUCTION:-base}
+BASE=${BASE:-base}
+AUCTION=${AUCTION:-$BASE}
 bot() { echo "$AUCTION,model=c$1"; }
 new=$(bot $((k - 1)))
-if [ "$k" -ge 2 ]; then old=$(bot $((k - 2))); else old=base; fi
+if [ "$k" -ge 2 ]; then old=$(bot $((k - 2))); else old=$BASE; fi
 log=$DATA/gen-$k.log
 {
     if [ "$k" -ge 1 ]; then
-        echo "generation $k, $(date): seats $new : base : $old, $GAMES games"
+        echo "generation $k, $(date): seats $new : $BASE : $old, $GAMES games"
         "$BIN/examples/botgames" --games "$GAMES" --from "traces/big-100$((k % 10))000.txt.gz" \
-            --seats "$new:base:$old" --explore 0.05 --seed $((100 + k)) \
+            --seats "$new:$BASE:$old" --explore 0.05 --seed $((100 + k)) \
             --out "$DATA/gen-$k.txt.gz"
         "$BIN/positions" --out "$DATA/gen-$k" "$DATA/gen-$k.txt.gz:0.02"
     else
-        echo "generation 0, $(date)"
+        echo "generation 0, $(date): $BASE against itself, $SELF files of $GAMES games"
+        i=1
+        while [ "$i" -le "$SELF" ]; do
+            if [ ! -e "$DATA/self-$i.f32" ]; then
+                "$BIN/examples/botgames" --games "$GAMES" \
+                    --from "traces/big-100$(((i - 1) % 10))000.txt.gz" --seats "$BASE" \
+                    --explore 0.05 --seed $((6 + i)) --out "$DATA/self-$i.txt.gz"
+                # under another name until whole, since a file that exists is kept
+                "$BIN/positions" --out "$DATA/part-$i" "$DATA/self-$i.txt.gz:0.02"
+                mv "$DATA/part-$i.txt" "$DATA/self-$i.txt"
+                mv "$DATA/part-$i.f32" "$DATA/self-$i.f32"
+            fi
+            i=$((i + 1))
+        done
     fi
     data=""
     for f in "$DATA"/self-*.f32 "$DATA"/gen-*.f32; do
@@ -48,8 +66,8 @@ log=$DATA/gen-$k.log
     (cd learn && uv run python stage_b.py "$DATA/human" $data --gate 32 --residual 64 \
         --decay 0.01 --out "../bot/models/c$k.txt") 2>&1 | grep -v Warning
     echo "fair tests, $(date)"
-    "$BIN/fairtest" --deals "$DEALS" --a "$(bot "$k")" --b base
-    if [ "$AUCTION" != base ]; then
+    "$BIN/fairtest" --deals "$DEALS" --a "$(bot "$k")" --b "$BASE"
+    if [ "$AUCTION" != "$BASE" ]; then
         "$BIN/fairtest" --deals "$DEALS" --a "$(bot "$k")" --b "$AUCTION"
     fi
     if [ "$k" -ge 1 ]; then
