@@ -1,5 +1,8 @@
 # The bot as built so far. Parts not listed are 0 (docs/02-fair-test.md, "The evaluation").
-# train_life and price are built but off: each lost its fair test (docs/fair-tests.md).
+# train_life, growth and frontier are built but off: each lost its fair test. Price lost too
+# until its projection learned that a company runs before it buys trains; then it won 44.1%
+# (docs/fair-tests.md, "Price, once the first operating round withholds").
 worth 1
 income 1
+price 0.5
 rivals 1

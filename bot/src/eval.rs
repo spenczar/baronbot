@@ -155,10 +155,13 @@ struct Future {
 
 /// Plays the market forward on a copy of the position, for the operating rounds the root
 /// expects (`horizon`), or fewer if a price reaches 450 first. In each operating round a
-/// floated company that has a train, or the cash for one, pays and its price moves right;
-/// one that has neither withholds and moves left (Dividend#process_dividend). At the end of
-/// each stock round, sold-out companies rise (rules 3.3). Unlike the train clock this is the
-/// position's own: one sale into the pool stops a company rising.
+/// floated company that has a train pays and its price moves right. One without a train
+/// withholds and moves left (Dividend#process_dividend), and runs from the next round on,
+/// with the train it must buy (rules 7.3.7.3): a company runs before it buys trains
+/// (G1894's operating_round), so nothing floated in the first stock round runs in the first
+/// operating round, whatever its treasury. At the end of each stock round, sold-out
+/// companies rise (rules 3.3). Unlike the train clock this is the position's own: one sale
+/// into the pool stops a company rising.
 fn future(s: &State, w: &Weights, horizon: f64) -> Future {
     let mut prices = [0.0; NCORPS];
     let price_of = |t: &State, prices: &mut [f64; NCORPS]| {
@@ -177,7 +180,7 @@ fn future(s: &State, w: &Weights, horizon: f64) -> Future {
     } else {
         horizon
     };
-    let train_price = TRAIN_PRICE[cheapest_depot_train(s) as usize] as i32;
+    let mut trained: [bool; NCORPS] = std::array::from_fn(|c| s.corps[c].ntrains > 0);
     let mut t = *s;
     let mut current = s.round == Round::Operating;
     let mut set_left = if current {
@@ -201,10 +204,11 @@ fn future(s: &State, w: &Weights, horizon: f64) -> Future {
             if !k.floated || (current && done_this_round(s, c)) {
                 continue;
             }
-            if k.ntrains > 0 || k.cash >= train_price {
+            if trained[c] {
                 t.move_right(c);
             } else {
                 t.move_left(c);
+                trained[c] = true;
             }
             if t.max_reached {
                 played += 1;
@@ -840,6 +844,33 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, horizon: f64) -> Score {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A company runs before it buys trains (G1894's operating_round: Route and Dividend,
+    /// then BuyTrain), so one floated with a full treasury and no train still withholds in
+    /// its first operating round.
+    #[test]
+    fn a_company_without_a_train_drops_before_it_runs() {
+        let names: Vec<String> = ["A", "B", "C"].iter().map(|x| x.to_string()).collect();
+        let setup = sim::Setup::parse(&names, "major=PLM teleport=SAC").unwrap();
+        let mut s = State::new(&setup);
+        let c = 1;
+        let (row, col) = (0..sim::data::MARKET.len())
+            .flat_map(|r| (0..sim::data::MARKET[r].len()).map(move |k| (r, k)))
+            .find(|&(r, k)| sim::data::MARKET[r][k] == 100)
+            .unwrap();
+        s.par(c, row as u8, col as u8);
+        s.corps[c].ipoed = true;
+        s.corps[c].floated = true;
+        s.corps[c].cash = 1000;
+        s.round = Round::Operating;
+        s.ors = 1;
+        s.round_num = 1;
+        let w = Weights::parse("worth 1").unwrap();
+        let first = future(&s, &w, 1.0).prices[c];
+        assert!(first < 100.0, "withholds in its first round: {first}");
+        let second = future(&s, &w, 2.0).prices[c];
+        assert_eq!(second, 100.0, "then runs with the train it bought");
+    }
 
     #[test]
     fn phase_names_match_the_new_company_guesses() {

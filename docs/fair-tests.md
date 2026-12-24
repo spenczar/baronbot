@@ -423,3 +423,28 @@ Pars, sales and withholding are where the bot and people part ways most: people 
 majors at 100 where the bot picks 95 (`stats`), sell when the bot holds, and withhold
 when the bot pays. Lays agree less than a fifth of the time, though many lays differ only
 in rotation or in which of two equal hexes.
+
+## Price, once the first operating round withholds
+
+Playing the base bot in the site's UI, a person saw it buy shares in the first stock round
+that were sure to fall. Nothing floated then runs in the first operating round, since a
+company runs before it buys trains (G1894's `operating_round`: Route and Dividend, then
+BuyTrain), so every price drops a step. The price part's projection (`eval::future`) had a
+company with the cash for a train pay and rise in its next round. Now one without a train
+withholds and drops in its next round, and runs from the one after. The fix alone, against
+copies without it: base 34.5% ± 0.9, stage A (below) 34.3% ± 1.0. With it the price part,
+which lost by nine points before, wins by ten:
+
+| A, against copies of B | win | even |
+|---|---|---|
+| base,price=0.25 against base | 43.8% ± 1.0 | 33.3% |
+| base,price=0.5 against base | 44.1% ± 1.1 | 33.3% |
+| the same, seed 2 | 44.8% ± 1.0 | 33.3% |
+| the same, four players | 37.3% ± 1.0 | 25.0% |
+| base,price=0.75 against base | 42.1% ± 1.0 | 33.3% |
+| base,price=1 against base | 41.3% ± 1.1 | 33.3% |
+| base,price=0.5 against base,price=0.25 | 33.8% ± 1.0 | 33.3% |
+
+So `base` becomes worth, income and price 0.5. Its share of the final worth hardly moves,
+33.4% to 33.9%: it wins more often, by less. Bots that all value price end nearly every
+game at 450, 2,127 of 2,202 in the last test, where people's end in Purple.
