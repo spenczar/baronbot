@@ -13,9 +13,10 @@
 # environment: BIN, the directory with the binaries (default target/release); DATA, where
 # the games and positions go (default data); GAMES (default 20000); DEALS, for the fair tests
 # (default 734); AUCTION, the weights a model bot bids with in the auction and judges its
-# horizon by (default learned-a). The auction is worth as much as the evaluation: stage A's
-# weights, which value privates' income more, win 36.8% with a model and 28.7% with base's
-# weights, so the test against AUCTION, which bids alike, is the one that measures the model.
+# horizon by (default base). The auction is worth as much as the evaluation: stage A's
+# weights, which value privates' income more, won 36.8% with a model and 28.7% with the
+# base of the time, until base's auction learned the same (bid_rate). Against a different
+# AUCTION, the test against it, which bids alike, is the one that measures the model.
 set -eu
 set -o pipefail
 k=$1
@@ -23,7 +24,7 @@ BIN=${BIN:-target/release}
 DATA=$(cd "${DATA:-data}" && pwd)
 GAMES=${GAMES:-20000}
 DEALS=${DEALS:-734}
-AUCTION=${AUCTION:-learned-a}
+AUCTION=${AUCTION:-base}
 bot() { echo "$AUCTION,model=c$1"; }
 new=$(bot $((k - 1)))
 if [ "$k" -ge 2 ]; then old=$(bot $((k - 2))); else old=base; fi
