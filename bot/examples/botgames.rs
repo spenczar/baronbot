@@ -134,46 +134,51 @@ fn main() {
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let mut done: Vec<(usize, String)> = std::thread::scope(|sc| {
-        let hands: Vec<_> = (0..workers)
-            .map(|_| {
-                sc.spawn(|| {
-                    let mut mine = Vec::new();
-                    loop {
-                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if k >= games {
-                            break mine;
-                        }
-                        let g = &heads[k % heads.len()];
-                        let seats: Vec<&Player> = (0..g.players.len())
-                            .map(|i| &players[(i + k) % players.len()])
-                            .collect();
-                        let text = play(
-                            g,
-                            &format!("bot-{seed}-{k}"),
-                            &seats,
-                            deal_seed(seed, k),
-                            max,
-                        );
-                        mine.push((k, text));
-                    }
-                })
-            })
-            .collect();
-        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
-    });
-    done.sort_by_key(|(k, _)| *k);
-    let mut text = String::new();
-    let mut positions = 0;
-    for (_, game) in &done {
-        positions += game.lines().count() - 4;
-        text.push_str(game);
-        text.push('\n');
-    }
     let path = common::root().join(&out);
     let file = std::fs::File::create(&path).unwrap();
     let mut gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
-    gz.write_all(text.as_bytes()).unwrap();
+    // games go to the file in order as they finish, not held until the end: twenty thousand
+    // games of text are gigabytes
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, String)>();
+    let mut positions = 0;
+    std::thread::scope(|sc| {
+        for _ in 0..workers {
+            let tx = tx.clone();
+            let (next, heads, players) = (&next, &heads, &players);
+            sc.spawn(move || {
+                loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if k >= games {
+                        break;
+                    }
+                    let g = &heads[k % heads.len()];
+                    let seats: Vec<&Player> = (0..g.players.len())
+                        .map(|i| &players[(i + k) % players.len()])
+                        .collect();
+                    let text = play(
+                        g,
+                        &format!("bot-{seed}-{k}"),
+                        &seats,
+                        deal_seed(seed, k),
+                        max,
+                    );
+                    tx.send((k, text)).unwrap();
+                }
+            });
+        }
+        drop(tx);
+        let mut waiting = std::collections::BTreeMap::new();
+        let mut due = 0;
+        for (k, text) in rx {
+            waiting.insert(k, text);
+            while let Some(game) = waiting.remove(&due) {
+                positions += game.lines().count() - 4;
+                gz.write_all(game.as_bytes()).unwrap();
+                gz.write_all(b"\n").unwrap();
+                due += 1;
+            }
+        }
+    });
     gz.finish().unwrap();
     println!("{games} games, {positions} positions, {out}");
 }
