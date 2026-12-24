@@ -334,8 +334,9 @@ impl Bridge {
     /// player named Bot and a number.
     fn play(&mut self, bots: &[String]) -> Result<(), String> {
         let mut tokens: Option<Vec<Option<String>>> = None;
-        // the move the bridge last posted, to check the site recorded that move
-        let mut posted: Option<(usize, String)> = None;
+        // the move the bridge last posted, to check the site recorded that move: its number
+        // among the moves, the move, and how many actions the site had before it
+        let mut posted: Option<(usize, String, usize)> = None;
         let mut waiting = String::new();
         loop {
             let text = self.site.get(&self.game_path())?;
@@ -373,13 +374,19 @@ impl Bridge {
                 }
                 tokens = Some(self.sessions(&d, &names)?);
             }
-            if let Some((k, want)) = posted.take()
+            if let Some((k, want, before)) = posted.take()
                 && live.moves.get(k) != Some(&want)
             {
-                return Err(format!(
-                    "the bot played {want} as move {k}, but the site's record reads as {}",
-                    live.moves.get(k).map_or("nothing", String::as_str)
-                ));
+                // An undo is an action of its own on the site, and it may take back the
+                // bot's move along with a person's. The game then goes on from there.
+                if undone_since(&d, before) {
+                    println!("  moves were undone; choosing again");
+                } else {
+                    return Err(format!(
+                        "the bot played {want} as move {k}, but the site's record reads as {}",
+                        live.moves.get(k).map_or("nothing", String::as_str)
+                    ));
+                }
             }
             if live.ended || live.state.over() || status == "finished" {
                 return self.finish(&text, &live);
@@ -424,12 +431,11 @@ impl Bridge {
             };
             println!("{} {who}: {text_move}", s.label());
             match self.post_action(&d, &action, &token) {
-                Ok(()) => posted = Some((live.moves.len(), text_move)),
+                Ok(()) => posted = Some((live.moves.len(), text_move, actions(&d).len())),
                 Err(e) => {
                     // someone else may have moved first, which makes the bot's move stale
                     let now = json::parse(&self.site.get(&self.game_path())?)?;
-                    let count = |x: &Json| x.get("actions").map_or(0, |a| a.arr().len());
-                    if count(&now) == count(&d) {
+                    if actions(&now).len() == actions(&d).len() {
                         return Err(format!(
                             "the site refused the bot's move at {} after {} moves, {who}: {text_move}\n  action {action}\n  {e}",
                             s.label(),
@@ -537,6 +543,21 @@ impl Bridge {
         println!("the site's record imports to the same game and the same final worths");
         Ok(())
     }
+}
+
+/// The site's record of a game's actions, undos and all.
+fn actions(d: &Json) -> &[Json] {
+    d.get("actions").map_or(&[][..], Json::arr)
+}
+
+/// Whether anything was undone or redone after the first `from` actions.
+fn undone_since(d: &Json, from: usize) -> bool {
+    actions(d).iter().skip(from).any(|a| {
+        matches!(
+            a.get("type").and_then(Json::str),
+            Some("undo") | Some("redo")
+        )
+    })
 }
 
 fn say_once(last: &mut String, msg: String) {
