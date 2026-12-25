@@ -340,7 +340,7 @@ impl Net {
             return out;
         }
         let me = decider(s);
-        let (game, players) = features(s, me, root.horizon);
+        let (game, players) = features(s, me, root.model_horizon);
         let z = self.scores_with(&root.weights, &game, &players);
         let top = z[..n].iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let e: Vec<f64> = z[..n].iter().map(|v| (v - top).exp()).collect();

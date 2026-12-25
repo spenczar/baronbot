@@ -230,6 +230,7 @@ pub fn look_ahead(s: &State, lines: Vec<Line>, bot: &Bot, rng: &mut Rng) -> Vec<
         // time spent in the replies counts, and leaves at different depths compare fairly
         let r = Root {
             horizon: (at_root.horizon - ors_done as f64).max(0.0),
+            model_horizon: (at_root.model_horizon - ors_done as f64).max(0.0),
             ..at_root
         };
         line.score = evaluate(&st, me, &bot.weights, &r);

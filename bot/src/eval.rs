@@ -208,6 +208,10 @@ pub fn horizon(root: &State, w: &Weights) -> f64 {
 #[derive(Clone, Copy, Debug)]
 pub struct Root {
     pub horizon: f64,
+    /// The operating rounds left as a model sees them: at the default `train_rate`, as in
+    /// its training data (`features::own_horizon`), whatever the hand-made parts assume. A
+    /// bot that tunes its pace must not change what the model reads.
+    pub model_horizon: f64,
     pub weights: [f32; NPARTS],
     /// found only when the plans part is on
     pub plans: [Plans; NCORPS],
@@ -220,6 +224,7 @@ impl Root {
     pub fn bare(horizon: f64) -> Root {
         Root {
             horizon,
+            model_horizon: horizon,
             weights: [0.0; NPARTS],
             plans: [Plans::EMPTY; NCORPS],
             model: false,
@@ -229,8 +234,9 @@ impl Root {
 
 pub fn root(s: &State, w: &Weights) -> Root {
     let horizon = horizon(s, w);
+    let model_horizon = crate::features::own_horizon(s);
     let weights = if w.model != 0 {
-        net::get(w.model).root_weights(s, horizon)
+        net::get(w.model).root_weights(s, model_horizon)
     } else {
         [0.0; NPARTS]
     };
@@ -248,6 +254,7 @@ pub fn root(s: &State, w: &Weights) -> Root {
         };
     Root {
         horizon,
+        model_horizon,
         weights,
         plans,
         model,
@@ -1075,6 +1082,27 @@ mod tests {
         assert!(first < 100.0, "withholds in its first round: {first}");
         let second = future(&s, &w, 2.0).prices[c];
         assert_eq!(second, 100.0, "then runs with the train it bought");
+    }
+
+    /// A model learned from positions whose operating rounds left were counted at the default
+    /// pace, so a bot that assumes another `train_rate` must still show it the same game.
+    /// Fed the bot's own pace, c24 read a shorter game than any it had seen.
+    #[test]
+    fn a_model_reads_the_pace_it_learned_at() {
+        let names: Vec<String> = ["A", "B", "C"].iter().map(|x| x.to_string()).collect();
+        let setup = sim::Setup::parse(&names, "major=PLM teleport=SAC").unwrap();
+        let mut s = State::new(&setup);
+        s.round = Round::Stock;
+        let w = Weights::parse("worth 1\nmodel c24").unwrap();
+        let mut fast = w;
+        fast.set("train_rate", "6").unwrap();
+        let (a, b) = (root(&s, &w), root(&s, &fast));
+        assert!(
+            b.horizon < a.horizon,
+            "the hand-made parts see the faster game"
+        );
+        assert_eq!(a.model_horizon, b.model_horizon);
+        assert_eq!(a.weights, b.weights);
     }
 
     #[test]
