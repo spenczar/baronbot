@@ -26,7 +26,13 @@
 # against it, which bids alike, is the one that measures the model. OLD (default 0.25): the
 # fraction kept of the games from before the last two generations; SELF_KEEP (default 0.1),
 # of base's own games, once they are. FEATURES (default all; old for c0 to c3 and the
-# models after them): the features models read (`stage_b.py --features`). From generation 1 on, cK
+# models after them): the features models read (`stage_b.py --features`). MODEL_ROUNDS
+# (default 3): the rounds the models judge, the rest left to their hand-made weights (2,
+# the operating rounds only: base plays the stock rounds, where the models sold and sat on
+# the cash, and the models only the operating rounds, where they play as well as base).
+# SEATS (default 2): the newest model's seats in each game; with 1, the second is BASE's,
+# so a model cannot learn only to beat the one before it (c4 to c8 beat theirs 35% to 39%
+# of the time and lost ground against base). From generation 1 on, cK
 # starts from c(K-1) and trains 3 epochs, not 12 from scratch: training on every game so far
 # grew past memory (generation 3's took 156 minutes, its games 84), and the epochs after the
 # first barely moved the validation loss. The old games, cut down, still keep the model from
@@ -43,15 +49,18 @@ BASE=${BASE:-base}
 AUCTION=${AUCTION:-$BASE}
 OLD=${OLD:-0.25}
 FEATURES=${FEATURES:-all}
+MODEL_ROUNDS=${MODEL_ROUNDS:-3}
+SEATS=${SEATS:-2}
 SELF_KEEP=${SELF_KEEP:-0.1}
-bot() { echo "$AUCTION,model=c$1"; }
+bot() { echo "$AUCTION,model=c$1,model_rounds=$MODEL_ROUNDS"; }
 new=$(bot $((k - 1)))
-# new:new:X for each older X, so that seat i of game g, entry (i + g) mod the count, gives
-# every game two seats of the newest model and one of an older bot
-seats="$new:$new:$BASE"
+# new:second:X for each older X, so that seat i of game g, entry (i + g) mod the count,
+# gives every game the newest model, the second seat's bot and an older one
+if [ "$SEATS" -eq 2 ]; then second=$new; else second=$BASE; fi
+seats="$new:$second:$BASE"
 j=2
 while [ "$j" -le 4 ] && [ "$j" -le "$k" ]; do
-    seats="$seats:$new:$new:$(bot $((k - j)))"
+    seats="$seats:$new:$second:$(bot $((k - j)))"
     j=$((j + 1))
 done
 log=$DATA/gen-$k.log
