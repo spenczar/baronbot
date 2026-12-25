@@ -621,6 +621,27 @@ generation takes 25 minutes. Each model judges the operating rounds only:
 | c10 | 32.2% ± 0.9 | 33.7% | 31.6% ± 0.9 | 33.3% |
 | c11 | 34.8% ± 0.9 | 34.1% | 33.0% ± 0.9 | 33.3% |
 | c12 | 36.5% ± 1.0 | 34.3% | 37.2% ± 0.9 | 33.3% |
+| c14 | 34.4% ± 1.0 | 34.2% | 34.7% ± 0.9 | 33.3% |
+| c16 | 36.5% ± 1.0 | 34.3% | 35.2% ± 0.9 | 33.3% |
+| c18 | 37.4% ± 1.0 | 34.4% | 34.4% ± 0.8 | 33.3% |
+| c20 | 36.7% ± 1.0 | 34.3% | 32.1% ± 0.9 | 33.3% |
+
+From generation 13 a tenth of the older games is kept, not a quarter. c13, c15, c17 and
+c19 are the models before them unchanged: no epoch beat the start on the validation games,
+whose loss now moves in the fourth decimal. c12 with seed 2 wins 35.2% ± 0.9, and 25.7% ±
+0.8 with four players (even 25.0%).
+
+c18, judging the operating rounds, is the first model to win against the base of the day,
+which is the frozen one with track plans (`bot/weights/base.txt`):
+
+| A | B | win | even |
+|---|---|---|---|
+| frozen base, c18 in the operating rounds | frozen base, seed 2 | 37.3% ± 1.0 | 33.3% |
+| the same | the same, four players | 27.7% ± 0.8 | 25.0% |
+| frozen base, c18 in the operating rounds | base | 35.6% ± 1.0 | 33.3% |
+| base, c18 in the operating rounds | base | 38.1% ± 1.0 | 33.3% |
+| the same | the same, seed 2 | 35.8% ± 0.9 | 33.3% |
+| the same | the same, four players | 25.6% ± 0.8 | 25.0% |
 
 ## The auction's own income
 
