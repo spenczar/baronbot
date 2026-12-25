@@ -568,6 +568,60 @@ search prunes half-finished turns on the same scores. A person's turn is part of
 bot will not carry on: the model learns what such turns look like, and the bot, searching
 one turn, buys the look without the plan. The code stays for later use, off by default.
 
+## Generations 4 to 8, and the operating rounds alone
+
+Generations 4 to 8 went on from c3 with two seats of the newest model in each game, the
+third base or one of the three models before, each model starting from the last and
+training three epochs on the newest two generations' games whole and a share of the rest
+(`learn/generation.sh`, the old features):
+
+| model | against base | share | against the model before | even |
+|---|---|---|---|---|
+| c4 | 12.7% ± 0.7 | 30.1% | 39.2% ± 1.0 | 33.3% |
+| c5 | 12.3% ± 0.7 | 29.4% | 35.1% ± 1.0 | 33.3% |
+| c6 | 9.8% ± 0.6 | 28.3% | 35.6% ± 1.0 | 33.3% |
+| c7 | 11.9% ± 0.7 | 28.5% | 39.4% ± 1.1 | 33.3% |
+| c8 | 10.4% ± 0.7 | 28.0% | 38.9% ± 1.0 | 33.3% |
+
+Each beat the one before and none gained on base: playing mostly against its predecessor,
+a model learns to beat that one. The validation loss hardly moved in any of them.
+
+Judging only the operating rounds, with base's weights in the stock rounds
+(`model_rounds=2`), the models play base level or a little better:
+
+| A, against copies of base | win | share | even |
+|---|---|---|---|
+| c3, operating rounds only | 35.4% ± 0.9 | 33.5% | 33.3% |
+| c7, operating rounds only | 34.3% ± 1.0 | 33.3% | 33.3% |
+| c8, operating rounds only | 34.8% ± 1.0 | 33.5% | 33.3% |
+
+A second seed agrees, c3 35.7% ± 0.9 and c8 35.0% ± 0.9, but four players do not: c8
+wins 23.0% ± 0.7 where even is 25.0%.
+
+`srstats` (`bot/examples/srstats.rs`) shows why the whole models lose, over 100 deals each
+against base, each cell the model's seat and base's:
+
+| stock round 4 | cash | shares | sold in it | bought in it |
+|---|---|---|---|---|
+| base | 45 / 45 | 14.4 / 14.4 | 1.2 / 1.2 | 5.7 / 5.7 |
+| c3 | 116 / 42 | 11.8 / 13.9 | 3.7 / 1.9 | 6.7 / 6.0 |
+| c8 | 138 / 46 | 11.6 / 14.9 | 5.0 / 2.4 | 8.2 / 7.0 |
+| c8, operating rounds only | 42 / 47 | 13.9 / 14.5 | 1.1 / 1.2 | 5.1 / 5.6 |
+
+The models sell twice what base does, buy back only part, and so hold fewer shares and
+more cash, round after round.
+
+So generations 9 on leave the stock rounds to base and seat the newest model once, with
+base in another seat (`MODEL_ROUNDS=2 SEATS=1`). Base playing every stock round, a
+generation takes 25 minutes. Each model judges the operating rounds only:
+
+| model | against base | share | against the model before | even |
+|---|---|---|---|---|
+| c9 | 33.4% ± 0.9 | 33.7% | 33.7% ± 1.0 | 33.3% |
+| c10 | 32.2% ± 0.9 | 33.7% | 31.6% ± 0.9 | 33.3% |
+| c11 | 34.8% ± 0.9 | 34.1% | 33.0% ± 0.9 | 33.3% |
+| c12 | 36.5% ± 1.0 | 34.3% | 37.2% ± 0.9 | 33.3% |
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned
