@@ -643,6 +643,26 @@ which is the frozen one with track plans (`bot/weights/base.txt`):
 | the same | the same, seed 2 | 35.8% ± 0.9 | 33.3% |
 | the same | the same, four players | 25.6% ± 0.8 | 25.0% |
 
+c24 does as well, generations 21 to 28 running on the same way (c22 37.6%, c24 39.4%, c25
+37.9%, c26 37.3% against the frozen base): 38.8% with seed 2 and 26.3% with four players
+against the frozen base, and against base 36.4%, 36.1% with seed 2 and 24.4% with four
+players. A model trained from scratch on the operating-rounds-only games foresaw better
+(58.9% on held-out human games) and won 34.4%; c20 with the learning rate tripled kept its
+start.
+
+With `model_rounds=2` the model still set the major's par in the auction, the one choice
+there a search makes, and parred every major at 67, where people par 91% of them at 100
+and base all. Leaving it to base:
+
+| c24 in the operating rounds, against the frozen base | model's par | base's par | even |
+|---|---|---|---|
+| three players | 39.4% ± 1.0 | 37.3% ± 0.9 | 33.3% |
+| the same, seed 2 | 38.8% ± 1.0 | 38.2% ± 0.9 | 33.3% |
+| four players | 26.3% ± 0.8 | 29.2% ± 0.8 | 25.0% |
+
+Better with four players, worse with three, and the share fell from 34.8% to 34.1% at both
+seeds: not kept.
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned
