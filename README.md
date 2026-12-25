@@ -85,7 +85,7 @@ and `whatif` open them directly. To add them to the human-game traces, see
 | `sim/` | The simulator: positions, legal moves, routes. The authority on the rules |
 | `sim/src/import.rs` | Reads the site's games, checking every move and the final result |
 | `sim/examples/` | `import` and `retrace` for traces, `show` for one position, `bench` |
-| `bot/src/search.rs`, `eval.rs` | The bot: a beam search over a whole turn, scored by a hand-built evaluation |
+| `bot/src/search.rs`, `eval.rs` | The bot: a beam search over a whole turn, scored by a hand-built evaluation, and by a learned model (`bot/models/`, `bot/src/net.rs`) in the operating rounds |
 | `bot/src/fair.rs` | The fair test |
 | `bot/src/bin/` | `play`, `whatif`, `fairtest`, `why`, `stats`, and `bridge` for the site's UI |
 | `traces/` | Regression games: a fingerprint of every position |
@@ -114,7 +114,9 @@ and `whatif` open them directly. To add them to the human-game traces, see
 3. **A learned evaluation**: each player's expected share of the final worth from any
    position, learned from self-play outcomes and checked on the human games. Spec:
    `docs/03-learned-evaluation.md`. The hand-made evaluation stopped improving: no part added
-   after rivals won a fair test, and look-ahead lost on it.
+   after rivals won a fair test, and look-ahead lost on it. Under way: c24, a model from 24
+   generations of games, judges the default bot's operating rounds and beats the bot without
+   it; in the stock rounds the models still lose.
 4. **Look-ahead** for shares, trains and dividends beyond the current turn, on the learned
    evaluation. Spec: `docs/04-look-ahead.md`; a first version lost and is parked.
 5. **Track plans** that span several turns.

@@ -12,3 +12,10 @@ plans 1
 rivals 1
 bid_rate 1.25
 rivals_mean 0.25
+# The operating rounds are judged by c24, a model learned in 24 generations of games
+# (docs/fair-tests.md, "Generations 4 to 8, and the operating rounds alone"); the hand-made
+# parts above judge the auction and the stock rounds, where the models sell and sit on the
+# cash. With c24, base won 36.4% and 36.1% against base without it, and 24.4% with four
+# players.
+model c24
+model_rounds 2
