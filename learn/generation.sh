@@ -36,7 +36,7 @@
 # starts from c(K-1) and trains 3 epochs, not 12 from scratch: training on every game so far
 # grew past memory (generation 3's took 156 minutes, its games 84), and the epochs after the
 # first barely moved the validation loss. The old games, cut down, still keep the model from
-# forgetting what they taught.
+# forgetting what they taught. KEEP (default best): the epoch kept, `stage_b.py --keep`.
 set -eu
 set -o pipefail
 k=$1
@@ -52,6 +52,7 @@ FEATURES=${FEATURES:-all}
 MODEL_ROUNDS=${MODEL_ROUNDS:-3}
 SEATS=${SEATS:-2}
 SELF_KEEP=${SELF_KEEP:-0.1}
+KEEP=${KEEP:-best}
 bot() { echo "$AUCTION,model=c$1,model_rounds=$MODEL_ROUNDS"; }
 new=$(bot $((k - 1)))
 # new:second:X for each older X, so that seat i of game g, entry (i + g) mod the count,
@@ -108,7 +109,7 @@ log=$DATA/gen-$k.log
     echo "training on $DATA/human$data $init"
     # shellcheck disable=SC2086
     (cd learn && uv run python stage_b.py "$DATA/human" $data --gate 32 --residual 64 \
-        --decay 0.01 --features "$FEATURES" $init --out "../bot/models/c$k.txt") 2>&1 \
+        --decay 0.01 --features "$FEATURES" --keep "$KEEP" $init --out "../bot/models/c$k.txt") 2>&1 \
         | grep -v Warning
     echo "fair tests, $(date)"
     "$BIN/fairtest" --deals "$DEALS" --a "$(bot "$k")" --b "$BASE"

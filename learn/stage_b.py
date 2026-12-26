@@ -160,6 +160,9 @@ def main():
     ap.add_argument("--rivals-mean", type=float, default=0.25,
                     help="as the bot that will play the model sets it (bot/weights)")
     ap.add_argument("--target", choices=["share", "win"], default="share")
+    ap.add_argument("--keep", choices=["best", "last"], default="best",
+                    help="the epoch kept: the best on the choosing games, or the last, since "
+                    "that loss moves in the fifth decimal while play changes")
     a = ap.parse_args()
     if a.epochs is None:
         a.epochs = 3 if a.init else 12
@@ -368,7 +371,7 @@ def main():
             total += outcome.item() * len(idx)
         model.eval()
         v = choosing()
-        if v < best[0]:
+        if v < best[0] or a.keep == "last":
             best = (v, epoch + 1, copy.deepcopy(model.state_dict()), log_sharp.item())
         msg = f"epoch {epoch + 1}: training loss {total / len(order):.4f}; choosing {v:.4f}"
         for label, r in [("human", test_h), ("self-play", test_s)]:

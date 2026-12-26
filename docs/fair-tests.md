@@ -755,6 +755,14 @@ decimal, as before; the gain shows only in play. The three that changed, against
 So `base` takes c45. A new base let the generations move again for a while, which the
 games of the old one no longer did.
 
+The hand-made weights again, around base with c45, each a step down and a step up against
+copies of it: income 0.75 22.2%, 1.25 34.8%; price 0.25 35.4%, 0.75 32.9%; plans 0.5
+33.7%, 1.5 32.9%; rivals 0.25 32.4%, 0.75 34.7%; rivals_mean 0 32.4%, 0.5 31.1%; bid_rate
+1 27.5%, 1.5 31.7%; cash_rate 4 32.8%, 9 33.0%; train_rate 4 31.2%, 9 33.5%; pay_rate 0.6
+31.4%, 1 34.7% (each ± 0.7 to 1.0). Price 0.25, the only one two errors above even, was
+level at seed 2 (33.7% ± 0.9) and with four players (26.4% ± 0.8, even 25.0%). The weights
+have settled for c45.
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned
