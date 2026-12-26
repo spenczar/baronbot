@@ -896,6 +896,7 @@ of `ahead_rounds` rounds.
 | ahead_rounds=1 | 39.5% ± 1.0 | 33.3% | 761, 22, 1,419 |
 | the same, seed 2 | 41.2% ± 1.0 | 33.3% | 791, 10, 1,401 |
 | the same, four players | 37.9% ± 0.9 | 25.0% | 1,235, 36, 1,665 |
+| ahead_rounds=2 | 27.7% ± 0.9 | 33.3% | 777, 10, 1,415 |
 | ahead=2, forks=4 | 35.3% ± 1.0 | 33.3% | |
 | ahead=2, forks=4, reply_beam=8 | 35.4% ± 1.0 | 33.3% | |
 | ahead=2, risk=9.1 | 13.8% ± 0.7 | 33.3% | 480, 36, 1,686 |
@@ -904,7 +905,9 @@ of `ahead_rounds` rounds.
 Base against base ends about half its games at 450 and half in the last set. Played to
 the end of the round, a turn shows what the round makes of it: the operating round a stock
 turn's shares run in, the company a train purchase leaves short. That won by six to eight
-points at both seeds and by thirteen with four players, the most any change has, and its
+points at both seeds and by thirteen with four players, the most any change has (two rounds,
+like four turns, lost: the one future drifts from what happens, and the model judges
+positions further from any it was sure of), and its
 games end in the last set more often, as people's do (92% in Purple on the human deals). So
 `base` has `ahead_rounds 1` (a weights file can now set the search as a spec does), and
 `base,ahead_rounds=0` is the bot without it. It costs: a fair test took 44 to 47 minutes
