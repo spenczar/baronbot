@@ -83,10 +83,10 @@ pub const PLAN_LAYS: usize = 5;
 /// operating rounds, 3 both; the hand-made parts judge the others
 pub const MODEL_ROUNDS: usize = 6;
 /// how much the track plans count beside a model where it judges: a model reads no map, so
-/// a lay that takes a company toward a stop rounds away is worth nothing to it now. The
-/// plans part, in money, less the rivals' at the rivals part's weight, is turned into the
-/// model's units, thousandths of the players' worth now, and weighted by this; 0 for the
-/// model alone
+/// a lay that takes a company toward a stop rounds away is worth nothing to it now. Each
+/// player's plans part, in money, as a fraction of the players' worth now and weighted by
+/// this, is added to their predicted share before the rivals are deducted; 0 for the model
+/// alone
 pub const MODEL_PLANS: usize = 7;
 /// when a company may buy a train from another its president runs (`player::worth_trading`):
 /// 0 when its treasury cannot pay for the cheapest train in the depot, 1 only when its
@@ -1043,14 +1043,17 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
         out.0[MODEL] = 1000.0 * (shares[me] - rivals(s.n(), me, w, |p| shares[p]));
         let k = w.settings[MODEL_PLANS];
         if k != 0.0 && w.parts[PLANS] != 0.0 && !s.over() {
+            // Each player's plans, their shares times each company's plan value, move their
+            // predicted share, and the rivals rule then picks whom to hold back from those:
+            // a plan cut matters as much as its owners own of the company and as much as
+            // they threaten to win. Deducting the rival with the most plans, in full, made
+            // cutting a rival's plan pay as well as building one's own: the bots cut plans
+            // 27 times a game, not 15, and ran for less (`stats`).
             let st = standings(s, w, root);
             let total: f64 = (0..s.n()).map(|p| s.worth(p).max(0) as f64).sum();
-            let plan = |p: usize| st[p][PLANS];
-            // rivals' plans count at the rivals part's weight, as in the hand-made score: at
-            // full weight, cutting a rival's plan paid as well as building one's own, and the
-            // bots cut plans 27 times a game, not 15, and ran for less (`stats`)
-            let theirs = w.parts[RIVALS] * rivals(s.n(), me, w, plan);
-            out.0[PLANS] = k * 1000.0 * (plan(me) - theirs) / total.max(1.0);
+            let with = |p: usize| shares[p] + k * st[p][PLANS] / total.max(1.0);
+            let score = 1000.0 * (with(me) - rivals(s.n(), me, w, with));
+            out.0[PLANS] = score - out.0[MODEL];
         }
         return out;
     }
