@@ -122,7 +122,7 @@ pub fn search(s: &State, bot: &Bot, rng: &mut Rng) -> Vec<Line> {
             all.clear();
             st.legal(&mut all);
             legal.clear();
-            playable(st, &all, &mut legal);
+            playable(st, &all, bot.weights.strict_trades(), &mut legal);
             // a stuck position (docs/engine-quirks.md) ends the line where it stands
             if legal.is_empty() && line.len > 0 {
                 done.push(*line);

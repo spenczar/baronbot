@@ -248,7 +248,7 @@ fn find_panic(s: &State, depth: usize) -> Option<Vec<Move>> {
     }
     let (mut legal, mut mine, mut cands) = (Vec::new(), Vec::new(), Vec::new());
     s.legal(&mut legal);
-    playable(s, &legal, &mut mine);
+    playable(s, &legal, false, &mut mine);
     candidates(&mine, &mut cands);
     let quiet = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));

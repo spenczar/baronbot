@@ -100,7 +100,7 @@ fn records(g: &TraceGame, index: usize, held_out: bool, o: &Opts) -> (Vec<f32>, 
             all.clear();
             s.legal(&mut all);
             legal.clear();
-            playable(&s, &all, &mut legal);
+            playable(&s, &all, false, &mut legal);
             !(legal.len() <= 1 && legal.iter().all(|m| !m.ranged()))
         };
         if keep {

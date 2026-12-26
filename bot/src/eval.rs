@@ -53,7 +53,7 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 8] = [
+pub const SETTINGS: [&str; 9] = [
     "pay_rate",
     "train_rate",
     "cash_rate",
@@ -62,6 +62,7 @@ pub const SETTINGS: [&str; 8] = [
     "plan_lays",
     "model_rounds",
     "model_plans",
+    "own_trades",
 ];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
@@ -86,7 +87,13 @@ pub const MODEL_ROUNDS: usize = 6;
 /// plans part, in money, is turned into the model's units, thousandths of the players'
 /// whole worth, and weighted by this; 0 for the model alone
 pub const MODEL_PLANS: usize = 7;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0];
+/// when a company may buy a train from another its president runs (`player::worth_trading`):
+/// 0 when its treasury cannot pay for the cheapest train in the depot, 1 only when its
+/// treasury and its president together cannot. Once only D trains are left, nearly every
+/// company without a train counts as unable on its own, and the bots passed their trains
+/// round their companies, each left a turn without one, where a president would pay
+const OWN_TRADES: usize = 8;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0, 0.0];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -115,6 +122,11 @@ pub struct Weights {
 }
 
 impl Weights {
+    /// Whether a company counts its president's cash before it buys from a sister company.
+    pub fn strict_trades(&self) -> bool {
+        self.settings[OWN_TRADES] != 0.0
+    }
+
     /// A weights file: one `name value` per line; `#` starts a comment. Parts left out are
     /// 0; settings left out keep their defaults.
     pub fn parse(text: &str) -> Result<Weights, String> {

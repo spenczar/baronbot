@@ -127,7 +127,8 @@ pub fn decision_rng(deal: u64, position: usize, salt: u64) -> Rng {
 
 pub fn choose(s: &State, legal: &[Move], player: &Player, rng: &mut Rng) -> Move {
     let mut moves = Vec::with_capacity(legal.len());
-    playable(s, legal, &mut moves);
+    let strict = matches!(&player.brain, Brain::Bot(b) if b.weights.strict_trades());
+    playable(s, legal, strict, &mut moves);
     match &player.brain {
         Brain::Random => random_move(&moves, rng),
         Brain::Bot(b) => {
@@ -150,11 +151,12 @@ pub fn choose(s: &State, legal: &[Move], player: &Player, rng: &mut Rng) -> Move
 /// a player only if both agree (rules 11.2), and the bots bought other players' privates at
 /// half their face, where people sold all 935 of theirs in 187 games to their own companies,
 /// at nearly twice the face. So a company buys only its president's privates. If that leaves
-/// nothing, all the legal moves stay.
-pub fn playable(s: &State, legal: &[Move], out: &mut Vec<Move>) {
+/// nothing, all the legal moves stay. `strict` counts the president's cash in a company's
+/// need (`Weights::strict_trades`).
+pub fn playable(s: &State, legal: &[Move], strict: bool, out: &mut Vec<Move>) {
     let start = out.len();
     out.extend(legal.iter().copied().filter(|&m| match m.kind() {
-        Kind::TrainFrom => worth_trading(s, m.a() as usize),
+        Kind::TrainFrom => worth_trading(s, m.a() as usize, strict),
         Kind::Private => s.owner(s.operator()) == Some(s.companies[m.a() as usize].owner as usize),
         _ => true,
     }));
@@ -170,15 +172,20 @@ pub fn playable(s: &State, legal: &[Move], out: &mut Vec<Move>) {
 /// because each position assumed the bare company would buy from the depot next. Players
 /// trade between their own companies in two cases: in desperation, when the buyer has no
 /// train and its treasury cannot pay for one from the depot, and to open a slot, when the
-/// seller is at its train limit and wants a newer train.
-fn worth_trading(s: &State, seller: usize) -> bool {
+/// seller is at its train limit and wants a newer train. With `strict`, desperation counts the
+/// president's cash too, which the rules make them pay toward a train the treasury cannot.
+fn worth_trading(s: &State, seller: usize, strict: bool) -> bool {
     let buyer = s.operator();
     if s.owner(seller) != s.owner(buyer) {
         return false;
     }
     let k = &s.corps[buyer];
     let cheapest = TRAIN_PRICE[cheapest_depot_train(s) as usize] as i32;
-    let desperate = k.ntrains == 0 && k.cash < cheapest;
+    let president = match s.owner(buyer) {
+        Some(p) if strict => s.players[p].cash,
+        _ => 0,
+    };
+    let desperate = k.ntrains == 0 && k.cash + president < cheapest;
     let full = s.corps[seller].ntrains >= PHASE_TRAIN_LIMIT[s.phase as usize];
     desperate || full
 }

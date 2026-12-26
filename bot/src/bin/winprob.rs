@@ -192,7 +192,7 @@ fn main() {
             all.clear();
             s.legal(&mut all);
             legal.clear();
-            playable(&s, &all, &mut legal);
+            playable(&s, &all, false, &mut legal);
             if legal.len() > 1 || legal.iter().any(|m| m.ranged()) {
                 let me = decider(&s);
                 let mut theirs = Vec::new();
