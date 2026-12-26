@@ -1,6 +1,6 @@
 //! Checks of the fair test itself (docs/02-fair-test.md, "Done when").
 
-use bot::fair::{Results, Summary, Test, fresh_starts, report, run, summarize};
+use bot::fair::{Results, Summary, Test, fresh_starts, report, run, seats, summarize};
 use bot::player::Player;
 
 fn test(
@@ -14,7 +14,7 @@ fn test(
     let starts = fresh_starts(players);
     let t = Test {
         a,
-        b,
+        field: std::slice::from_ref(b),
         starts: &starts,
         source: "fresh setups",
         deals,
@@ -83,4 +83,31 @@ fn the_error_bar_matches_the_scatter() {
         (mean - 1.0 / 3.0).abs() < 3.0 * se / k.sqrt(),
         "mean {mean:.4}"
     );
+}
+
+/// A field takes the seats A leaves in turn: every game of a deal meets the same opponents
+/// in the same order around the table, and the next deal starts one further on.
+#[test]
+fn a_field_takes_the_other_seats_in_turn() {
+    let a = random(0);
+    let field = [random(1), random(2), random(3)];
+    let starts = fresh_starts(3);
+    let t = Test {
+        a: &a,
+        field: &field,
+        starts: &starts,
+        source: "fresh setups",
+        deals: 6,
+        seed: 1,
+        threads: 1,
+        max_moves: 3000,
+    };
+    for deal in 0..6 {
+        for seat in 0..3 {
+            let at = seats(&t, deal, seat, 3);
+            assert!(std::ptr::eq(at[seat], &a));
+            let others: Vec<u64> = (0..3).filter(|&p| p != seat).map(|p| at[p].salt).collect();
+            assert_eq!(others, vec![1 + deal as u64 % 3, 1 + (deal as u64 + 1) % 3]);
+        }
+    }
 }

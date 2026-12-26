@@ -1,4 +1,5 @@
-//! The fair test: bot A against copies of bot B, every deal played with A in each seat.
+//! The fair test: bot A against copies of bot B, or against a field of bots, every deal
+//! played with A in each seat.
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -43,7 +44,9 @@ pub fn fresh_starts(players: usize) -> Vec<Start> {
 
 pub struct Test<'a> {
     pub a: &'a Player,
-    pub b: &'a Player,
+    /// A's opponents: one bot, whose copies take every other seat, or several, which take
+    /// the other seats in turn (`seats`)
+    pub field: &'a [Player],
     pub starts: &'a [Start],
     /// where the starts came from, for the report
     pub source: &'a str,
@@ -132,6 +135,23 @@ pub struct Results {
     pub games: Vec<Game>,
 }
 
+/// Who plays game `seat` of deal `deal`: A in that seat, and the field in the others, from
+/// entry `deal` on and round, so that every game of a deal meets the same opponents in the
+/// same order around the table, and a field of F bots meets each run of F - 1 in turn.
+pub fn seats<'a>(t: &Test<'a>, deal: usize, seat: usize, n: usize) -> Vec<&'a Player> {
+    let mut k = 0;
+    (0..n)
+        .map(|p| {
+            if p == seat {
+                return t.a;
+            }
+            let x = &t.field[(deal + k) % t.field.len()];
+            k += 1;
+            x
+        })
+        .collect()
+}
+
 pub fn deal_seed(seed: u64, deal: usize) -> u64 {
     mix(seed, deal as u64)
 }
@@ -155,10 +175,13 @@ pub fn run(t: &Test) -> Results {
                             break mine;
                         }
                         let (deal, seat) = (g / n, g % n);
-                        let seats: Vec<&Player> =
-                            (0..n).map(|p| if p == seat { t.a } else { t.b }).collect();
                         let start = &t.starts[deal % t.starts.len()].state;
-                        let game = play(start, &seats, deal_seed(t.seed, deal), t.max_moves);
+                        let game = play(
+                            start,
+                            &seats(t, deal, seat, n),
+                            deal_seed(t.seed, deal),
+                            t.max_moves,
+                        );
                         mine.push((g, game));
                     }
                 })
@@ -235,6 +258,26 @@ fn result(g: &Game, n: usize, seat: usize) -> (f64, f64, f64) {
     (win, share, (w[seat] - best_other) as f64)
 }
 
+/// A's win and share in each deal, averaged over its seats, or None for a deal with a
+/// stalled game, which `summarize` drops: what tests on the same deals compare deal by deal.
+pub fn per_deal(r: &Results) -> Vec<Option<(f64, f64)>> {
+    r.games
+        .chunks(r.n)
+        .map(|deal| {
+            if deal.iter().any(|g| g.end.stalled()) {
+                return None;
+            }
+            let (mut w, mut s) = (0.0, 0.0);
+            for (seat, g) in deal.iter().enumerate() {
+                let (win, share, _) = result(g, r.n, seat);
+                w += win;
+                s += share;
+            }
+            Some((w / r.n as f64, s / r.n as f64))
+        })
+        .collect()
+}
+
 /// Averages A's results over the games of each deal first, because games of one deal are not
 /// independent, then takes the mean and standard error over deals. A deal with a stalled
 /// game is dropped whole, so every seat stays balanced.
@@ -301,11 +344,12 @@ pub fn summarize(r: &Results) -> Summary {
 pub fn report(t: &Test, s: &Summary, note: &str) -> String {
     let pct = |x: f64| format!("{:.1}", 100.0 * x);
     let mut o = String::new();
+    let field: Vec<String> = t.field.iter().map(|p| p.describe()).collect();
     let _ = writeln!(
         o,
         "A {}   B {}{}",
         t.a.describe(),
-        t.b.describe(),
+        field.join(" | "),
         if note.is_empty() {
             String::new()
         } else {

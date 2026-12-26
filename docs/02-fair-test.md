@@ -92,6 +92,20 @@ and B choose differently. A bot against itself therefore plays one game n times 
 exactly 1/n. Giving one copy a different salt makes the games differ while the strength
 stays equal, which is how the error bar gets checked.
 
+**Fields.** Copies of one bot are the opponent a bot can best foresee: a look-ahead whose
+replies are that bot's own choices sees their future exactly, which flatters anything that
+assumes it and hides anything built for uncertain opponents. So B can be a field of bots
+(`--b X:Y:Z`): the seats A leaves take the field in turn, starting from entry `d` for deal
+`d`, so every game of a deal meets the same opponents in the same order and the seat
+rotation still cancels out. A field of one is the plain test.
+
+**Settings together.** Parts and settings work through each other: look-ahead lost on the
+hand-made evaluation and won on a learned one, and the weights best before a model were not
+best after it. To learn what several settings do, alone and together, play every
+combination on the same deals with `--per-deal FILE`, and `learn/factorial.py` gives each
+setting's effect and each interaction, deal by deal, so that what a deal does to every
+combination alike leaves the error bars. Confirm the best combination as usual.
+
 **Scoring.** The winner is the player with the highest worth when the game ends
 (`State::worth`). Players who tie split the win. For each game, record A's win (0, 1 or a
 share of a tie), A's share of the total worth, and A's margin over the best other player.
