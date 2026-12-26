@@ -48,6 +48,7 @@ impl Player {
                 beam: 8,
                 noise: DEFAULT_NOISE,
                 ahead: 0,
+                ahead_rounds: 0,
                 lines: 4,
                 reply_beam: 1,
             })
@@ -63,6 +64,7 @@ impl Player {
                 ("beam", Brain::Bot(b)) => b.beam = v.parse().map_err(|_| bad())?,
                 ("noise", Brain::Bot(b)) => b.noise = v.parse().map_err(|_| bad())?,
                 ("ahead", Brain::Bot(b)) => b.ahead = v.parse().map_err(|_| bad())?,
+                ("ahead_rounds", Brain::Bot(b)) => b.ahead_rounds = v.parse().map_err(|_| bad())?,
                 ("lines", Brain::Bot(b)) => b.lines = v.parse().map_err(|_| bad())?,
                 ("reply_beam", Brain::Bot(b)) => b.reply_beam = v.parse().map_err(|_| bad())?,
                 (_, Brain::Bot(b)) => {
@@ -80,9 +82,9 @@ impl Player {
         match &self.brain {
             Brain::Random => format!("random salt={}", self.salt),
             // look-ahead shows only when on, so reports without it read as before
-            Brain::Bot(b) if b.ahead > 0 => format!(
-                "{} beam={} ahead={} lines={} reply_beam={} noise={} salt={}",
-                b.name, b.beam, b.ahead, b.lines, b.reply_beam, b.noise, self.salt
+            Brain::Bot(b) if b.ahead > 0 || b.ahead_rounds > 0 => format!(
+                "{} beam={} ahead={} ahead_rounds={} lines={} reply_beam={} noise={} salt={}",
+                b.name, b.beam, b.ahead, b.ahead_rounds, b.lines, b.reply_beam, b.noise, self.salt
             ),
             Brain::Bot(b) => format!(
                 "{} beam={} noise={} salt={}",

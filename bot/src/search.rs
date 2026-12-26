@@ -21,6 +21,12 @@ pub struct Bot {
     /// turns played out after each of the best complete turns before it is judged; 0 for
     /// none (docs/03-look-ahead.md)
     pub ahead: usize,
+    /// rounds played out after each of the best complete turns before it is judged, counting
+    /// the one the turn is in: 1 finishes the current round, 2 the round after it too. The
+    /// turns of other players mostly answer the bot's; what a choice brings, such as the
+    /// first operating round that drops a company floated in the stock round, shows a round
+    /// or two on. 0 for none; with `ahead` too, whichever comes first.
+    pub ahead_rounds: usize,
     /// how many of the best complete turns are played out
     pub lines: usize,
     /// the beam the replies search with
@@ -176,7 +182,7 @@ pub fn choose(s: &State, legal: &[Move], bot: &Bot, rng: &mut Rng) -> Move {
         return legal[0];
     }
     let lines = search(s, bot, rng);
-    if bot.ahead == 0 {
+    if bot.ahead == 0 && bot.ahead_rounds == 0 {
         return lines[0].moves[0];
     }
     look_ahead(s, lines, bot, rng)[0].0.moves[0]
@@ -195,6 +201,7 @@ pub fn look_ahead(s: &State, lines: Vec<Line>, bot: &Bot, rng: &mut Rng) -> Vec<
         brain: Brain::Bot(Bot {
             beam: bot.reply_beam,
             ahead: 0,
+            ahead_rounds: 0,
             ..bot.clone()
         }),
         salt: 0,
@@ -210,9 +217,14 @@ pub fn look_ahead(s: &State, lines: Vec<Line>, bot: &Bot, rng: &mut Rng) -> Vec<
             step(&mut st, m, &mut ors_done);
         }
         // a line the turn search cut short finishes its turn as the first of these
-        let mut turns = 0;
+        let (mut turns, mut rounds) = (0, 0);
         let mut last = turn_key(&st);
-        while !st.over() && turns < bot.ahead {
+        let mut round = (st.round, st.turn, st.round_num);
+        let more = |turns: usize, rounds: usize| {
+            (bot.ahead == 0 || turns < bot.ahead)
+                && (bot.ahead_rounds == 0 || rounds < bot.ahead_rounds)
+        };
+        while !st.over() && more(turns, rounds) {
             all.clear();
             st.legal(&mut all);
             if all.is_empty() {
@@ -225,6 +237,11 @@ pub fn look_ahead(s: &State, lines: Vec<Line>, bot: &Bot, rng: &mut Rng) -> Vec<
             if now != last {
                 turns += 1;
                 last = now;
+            }
+            let r = (st.round, st.turn, st.round_num);
+            if r != round {
+                rounds += 1;
+                round = r;
             }
         }
         // time spent in the replies counts, and leaves at different depths compare fairly
