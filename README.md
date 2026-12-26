@@ -37,6 +37,9 @@ the site's `DEVELOPMENT.md` says, or bundler compiles V8 from source:
     make dev_link data_dir && ln -s .rerun.amd64 .rerun
     DEV_DOCKERFILE=Dockerfile.amd64 docker compose up -d --build rack   # http://localhost:9292
 
+After a restart, start Docker (`open -a Docker`) and, in `../18xx-local`, the same command
+without `--build`.
+
 Then, from here, make a game with you and two bots and leave the bridge running while you
 play:
 
