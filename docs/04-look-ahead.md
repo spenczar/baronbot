@@ -16,10 +16,13 @@ rival's counts the rusting but not the rival paying for a new one.
 
 The test is the same as for every part: look-ahead counts only once it wins a fair test.
 
-**Parked.** A first version, played out on the hand-made evaluation, lost at every depth
+A first version, played out on the hand-made evaluation, lost at every depth
 (`docs/fair-tests.md`, "Look-ahead"). That evaluation was built for the end of the bot's
-own turn and misjudges positions a few turns on. This step waits for the learned
-evaluation (`docs/03-learned-evaluation.md`); the code stays, off, as `ahead=0`.
+own turn and misjudges positions a few turns on. On base with c52, which judges the
+operating rounds with a model, look-ahead to the end of the round won 39.5% and 41.2%, and
+37.9% with four players, and `base` has `ahead_rounds 1` (`docs/fair-tests.md`, "Look-ahead
+to the end of the round"). It costs about twice base's time, over the ten minutes asked
+below; stage 2 can spend it better.
 
 ## Done when
 

@@ -21,6 +21,12 @@
 # 38.9% against it, and 27.9% with four players ("Generations 37 to 48, on the refit base").
 # c52, from generations that keep their last epoch, replaced c45: 36.8% and 35.1% against
 # it, and 25.5% with four players ("Generations 49 to 54, keeping the last epoch").
+#
+# Each of the four best turns is then played out to the end of the round, everyone after
+# choosing as base without look-ahead does, and judged there (docs/04-look-ahead.md). That
+# won 39.5% and 41.2% against base without it, and 37.9% with four players (even 25.0%)
+# ("Look-ahead to the end of the round"). base,ahead_rounds=0 is the bot before it, which
+# plays several times faster.
 worth 1
 income 1
 price 0.5
@@ -32,3 +38,4 @@ cash_rate 6
 train_rate 6
 model c52
 model_rounds 2
+ahead_rounds 1

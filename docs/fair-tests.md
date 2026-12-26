@@ -878,3 +878,58 @@ What plans cost (`botbench`, with the machine busy playing games, so upper bound
 against base with plans: an evaluation after one move, mean 26.3 µs to 53.9 µs; a decision,
 mean 2.3 to 7.2 ms; a decision at the start of an operating turn, mean 10.0 to 13.6 ms and
 slowest 279 to 145 ms.
+
+## Look-ahead to the end of the round
+
+Look-ahead (docs/04-look-ahead.md), parked when the hand-made evaluation misjudged the
+positions it reached, tried again on base with c52, which judges the operating rounds
+with a model. Each of the best four turns is played on, everyone after it choosing as base
+does at beam `reply_beam`, and judged where that stops: after `ahead` turns or at the end
+of `ahead_rounds` rounds.
+
+| A, against copies of base with c52 | win | even | games ending at 450, by bankruptcy, in the last set |
+|---|---|---|---|
+| ahead=1 | 36.0% ± 1.0 | 33.3% | 1,064, 3, 1,135 |
+| ahead=2 | 36.6% ± 1.0 | 33.3% | 886, 31, 1,285 |
+| ahead=4 | 26.5% | 33.3% | 31 bankruptcies |
+| ahead=2, reply_beam=8 | 38.7% ± 1.0 | 33.3% | 1,044, 13, 1,145 |
+| ahead_rounds=1 | 39.5% ± 1.0 | 33.3% | 761, 22, 1,419 |
+| the same, seed 2 | 41.2% ± 1.0 | 33.3% | 791, 10, 1,401 |
+| the same, four players | 37.9% ± 0.9 | 25.0% | 1,235, 36, 1,665 |
+| ahead=2, forks=4 | 35.3% ± 1.0 | 33.3% | |
+| ahead=2, forks=4, reply_beam=8 | 35.4% ± 1.0 | 33.3% | |
+| ahead=2, risk=9.1 | 13.8% ± 0.7 | 33.3% | 480, 36, 1,686 |
+| ahead=2, forks=4, risk=9.1 | 12.4% ± 0.7 | 33.3% | 435, 55, 1,712 |
+
+Base against base ends about half its games at 450 and half in the last set. Played to
+the end of the round, a turn shows what the round makes of it: the operating round a stock
+turn's shares run in, the company a train purchase leaves short. That won by six to eight
+points at both seeds and by thirteen with four players, the most any change has, and its
+games end in the last set more often, as people's do (92% in Purple on the human deals). So
+`base` has `ahead_rounds 1` (a weights file can now set the search as a spec does), and
+`base,ahead_rounds=0` is the bot without it. It costs: a fair test took 44 to 47 minutes
+beside another, against about 25 for base.
+
+The replies at beam 1 play other companies' track poorly (at one position of game 7 a
+reply ran a company for 60 where beam 8 found 240), and at beam 8 two turns of look-ahead
+won two points more.
+
+Forks lost to the one future, with and without the better replies. Against copies of base
+the one future is nearly exact: the replies are base's own choices, so spreading the chance
+over choices people make (`predict`'s temperatures) only adds futures that do not happen.
+Forks are for opponents the bot cannot foresee, which a fair test against copies of itself
+does not have.
+
+Scoring a future by the chance to win lost badly, with more bankruptcies. The chance comes
+from the model's shares, and at two turns most futures of a stock turn end in the stock
+round, which the model misjudges (base judges those with the hand-made parts: models there
+sold and sat on the cash). The idea is untested until a stock round's future has a chance
+the model does not give it.
+
+Beside these, two ideas from game 7 lost or tied. Track plans counted beside the model in
+the operating rounds (`model_plans`): at 0.5, 1 and 2, with the best rival's plans deducted
+in full, 20.9%, 13.4% and 9.3% (the bots cut plans 27 times a game, not 15, and ran for
+less); with the plans moving each player's predicted share before the rivals rule, at
+0.05, 0.1 and 0.2, 33.7%, 32.0% and 30.7%. A company counting its president's cash before
+buying a train from a sister company (`own_trades`): 33.0% ± 0.5, and base against a field
+of it 34.2% ± 0.5.

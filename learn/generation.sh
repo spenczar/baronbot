@@ -37,6 +37,8 @@
 # grew past memory (generation 3's took 156 minutes, its games 84), and the epochs after the
 # first barely moved the validation loss. The old games, cut down, still keep the model from
 # forgetting what they taught. KEEP (default best): the epoch kept, `stage_b.py --keep`.
+# Since December 26, 2026 base looks ahead to the end of the round, which makes its games
+# several times slower; BASE=base,ahead_rounds=0 plays as the generations before did.
 set -eu
 set -o pipefail
 k=$1

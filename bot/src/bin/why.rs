@@ -87,9 +87,10 @@ fn main() {
     println!("{} complete turns scored; best first", lines.len());
     let lines = if bot.ahead > 0 || bot.ahead_rounds > 0 {
         let span = match (bot.ahead, bot.ahead_rounds) {
-            (t, 0) => format!("{t} turns"),
-            (0, r) => format!("{r} rounds"),
-            (t, r) => format!("{t} turns or {r} rounds"),
+            (t, 0) => format!("for {t} turns"),
+            (0, 1) => "to the end of the round".to_string(),
+            (0, r) => format!("to the end of {r} rounds"),
+            (t, r) => format!("for {t} turns or {r} rounds"),
         };
         let forks = if bot.forks > 1 {
             format!(" in up to {} futures", bot.forks)

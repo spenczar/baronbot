@@ -38,7 +38,8 @@ pub struct Player {
 impl Player {
     /// `random`, or the name of a weights file in `bot/weights/` (or a path to one), then
     /// any settings: `base,beam=4,noise=0.05,salt=1,frontier=0`. A part's name sets its
-    /// weight, which is how a bot without that part is made.
+    /// weight, which is how a bot without that part is made. The file may set the search
+    /// too, a line such as `ahead_rounds 1` for each of `SEARCH`, which the spec overrides.
     pub fn parse(spec: &str) -> Result<Player, String> {
         let mut parts = spec.split(',');
         let name = parts.next().unwrap_or_default();
@@ -52,9 +53,14 @@ impl Player {
             };
             let text =
                 std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            Brain::Bot(Bot {
+            let at = |e: String| format!("{}: {e}", path.display());
+            let (search, weights): (Vec<&str>, Vec<&str>) = text.lines().partition(|line| {
+                let key = line.split('#').next().unwrap().split_whitespace().next();
+                key.is_some_and(|k| SEARCH.contains(&k))
+            });
+            let mut bot = Bot {
                 name: name.to_string(),
-                weights: Weights::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+                weights: Weights::parse(&weights.join("\n")).map_err(at)?,
                 beam: 8,
                 noise: DEFAULT_NOISE,
                 ahead: 0,
@@ -66,28 +72,22 @@ impl Player {
                 fork_beam: 8,
                 temps: [TEMP_STOCK, TEMP_OPERATING],
                 risk: 0.0,
-            })
+            };
+            for line in search {
+                let mut kv = line.split('#').next().unwrap().split_whitespace();
+                let (k, v) = (kv.next().unwrap(), kv.next().unwrap_or_default());
+                set_search(&mut bot, k, v).map_err(at)?;
+            }
+            Brain::Bot(bot)
         };
         let mut salt = 0;
         for kv in parts {
             let (k, v) = kv
                 .split_once('=')
                 .ok_or_else(|| format!("expected name=value in {spec}"))?;
-            let bad = || format!("bad value in {kv}");
             match (k, &mut brain) {
-                ("salt", _) => salt = v.parse().map_err(|_| bad())?,
-                ("beam", Brain::Bot(b)) => b.beam = v.parse().map_err(|_| bad())?,
-                ("noise", Brain::Bot(b)) => b.noise = v.parse().map_err(|_| bad())?,
-                ("ahead", Brain::Bot(b)) => b.ahead = v.parse().map_err(|_| bad())?,
-                ("ahead_rounds", Brain::Bot(b)) => b.ahead_rounds = v.parse().map_err(|_| bad())?,
-                ("lines", Brain::Bot(b)) => b.lines = v.parse().map_err(|_| bad())?,
-                ("reply_beam", Brain::Bot(b)) => b.reply_beam = v.parse().map_err(|_| bad())?,
-                ("forks", Brain::Bot(b)) => b.forks = v.parse().map_err(|_| bad())?,
-                ("fork_min", Brain::Bot(b)) => b.fork_min = v.parse().map_err(|_| bad())?,
-                ("fork_beam", Brain::Bot(b)) => b.fork_beam = v.parse().map_err(|_| bad())?,
-                ("temp_stock", Brain::Bot(b)) => b.temps[0] = v.parse().map_err(|_| bad())?,
-                ("temp_operating", Brain::Bot(b)) => b.temps[1] = v.parse().map_err(|_| bad())?,
-                ("risk", Brain::Bot(b)) => b.risk = v.parse().map_err(|_| bad())?,
+                ("salt", _) => salt = v.parse().map_err(|_| format!("bad value in {kv}"))?,
+                (k, Brain::Bot(b)) if SEARCH.contains(&k) => set_search(b, k, v)?,
                 (_, Brain::Bot(b)) => {
                     b.weights.set(k, v)?;
                     // the name shows which weights differ from the file
@@ -137,6 +137,44 @@ impl Player {
             ),
         }
     }
+}
+
+/// The settings of a bot's search rather than its weights, set in a spec or a weights file.
+pub const SEARCH: [&str; 12] = [
+    "beam",
+    "noise",
+    "ahead",
+    "ahead_rounds",
+    "lines",
+    "reply_beam",
+    "forks",
+    "fork_min",
+    "fork_beam",
+    "temp_stock",
+    "temp_operating",
+    "risk",
+];
+
+fn set_search(b: &mut Bot, k: &str, v: &str) -> Result<(), String> {
+    let bad = || format!("bad value for {k}: {v}");
+    let count = || v.parse::<usize>().map_err(|_| bad());
+    let real = || v.parse::<f64>().map_err(|_| bad());
+    match k {
+        "beam" => b.beam = count()?,
+        "noise" => b.noise = real()?,
+        "ahead" => b.ahead = count()?,
+        "ahead_rounds" => b.ahead_rounds = count()?,
+        "lines" => b.lines = count()?,
+        "reply_beam" => b.reply_beam = count()?,
+        "forks" => b.forks = count()?,
+        "fork_min" => b.fork_min = real()?,
+        "fork_beam" => b.fork_beam = count()?,
+        "temp_stock" => b.temps[0] = real()?,
+        "temp_operating" => b.temps[1] = real()?,
+        "risk" => b.risk = real()?,
+        _ => return Err(format!("unknown search setting {k}")),
+    }
+    Ok(())
 }
 
 /// The player who makes the current decision. A company's president decides for it, and a
