@@ -80,6 +80,12 @@ struct Game {
     /// winner's, and the mean of the others'
     gray_worth_winner: f64,
     gray_worth_others: f64,
+    /// shares companies bought back from the market and what they paid, and shares put back
+    /// on sale at 100 by reissuing
+    redeemed: usize,
+    redeem_cost: f64,
+    reissues: usize,
+    reissued: usize,
 }
 
 /// The finished games of a set.
@@ -160,6 +166,14 @@ fn study(g: &bot::starts::TraceGame) -> Game {
         let split = m.kind() == Kind::Lay && BROWN_CITY_TILES.contains(&m.a());
         if matches!(m.kind(), Kind::BuyIpo | Kind::BuyMarket) && s.unlimited(m.a() as usize) {
             out.gray_buys += 1;
+        }
+        if m.kind() == Kind::Redeem {
+            out.redeemed += m.a() as usize;
+            out.redeem_cost += m.a() as f64 * s.price(s.operator()) as f64;
+        }
+        if m.kind() == Kind::Reissue {
+            out.reissues += 1;
+            out.reissued += s.corps[s.operator()].reserved as usize;
         }
         let blocking =
             (m.kind() == Kind::Token || m.kind() == Kind::Lay) && round == Round::Operating;
@@ -525,6 +539,36 @@ fn main() {
     t.row(
         "others' worth in once-gray cos",
         &each(&|g| num(mean(fin(g).iter().map(|x| x.gray_worth_others)).0)),
+    );
+
+    t.head("Redeeming and reissuing (finished games)");
+    t.row(
+        "games with a redeem",
+        &each(&|g| pct(mean(fin(g).iter().map(|x| (x.redeemed > 0) as u8 as f64)).0)),
+    );
+    t.row(
+        "shares redeemed per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.redeemed as f64)).0)),
+    );
+    t.row(
+        "price paid per share redeemed",
+        &each(&|g| {
+            let cost: f64 = fin(g).iter().map(|x| x.redeem_cost).sum();
+            let n: usize = fin(g).iter().map(|x| x.redeemed).sum();
+            num(cost / n.max(1) as f64)
+        }),
+    );
+    t.row(
+        "games with a reissue",
+        &each(&|g| pct(mean(fin(g).iter().map(|x| (x.reissues > 0) as u8 as f64)).0)),
+    );
+    t.row(
+        "reissues per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.reissues as f64)).0)),
+    );
+    t.row(
+        "shares reissued per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.reissued as f64)).0)),
     );
 
     t.head("Pars");
