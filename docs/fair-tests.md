@@ -663,6 +663,73 @@ and base all. Leaving it to base:
 Better with four players, worse with three, and the share fell from 34.8% to 34.1% at both
 seeds: not kept.
 
+Generations 29 to 36 went on the same way with a twentieth of the older games kept: c29 to
+c36 won 37.1% to 38.2% against the frozen base, and five of the eight kept their start.
+Generation 37 stopped when `botgames` died on "pointer being freed was not allocated" in
+code with no `unsafe`; the same games again ran through, matching the 95% written before
+byte for byte, so the fault was the machine's.
+
+## The hand-made weights, with c24 in the operating rounds
+
+With c24 judging the operating rounds (`bot/weights/base.txt` from 1558a36), the hand-made
+weights judge only the auction and the stock rounds, so the values they were tuned to may
+no longer be best. Each a step down and a step up, against copies of that base:
+
+| A, against copies of base with c24 | win | | A | win |
+|---|---|---|---|---|
+| income=0.5 | 38.8% ± 1.0 | | income=1.5 | 20.9% ± 0.9 |
+| price=0.25 | 37.6% ± 0.9 | | price=1 | 29.8% ± 0.8 |
+| rivals=0.5 | 37.0% ± 0.9 | | rivals=1.5 | 24.6% ± 0.8 |
+| rivals_mean=0 | 29.3% ± 0.8 | | rivals_mean=0.5 | 35.6% ± 0.9 |
+| bid_rate=1 | 32.4% ± 1.0 | | bid_rate=1.5 | 24.6% ± 0.9 |
+| cash_rate=1 | 20.5% ± 0.9 | | cash_rate=3 | 44.2% ± 1.1 |
+| pay_rate=0.6 | 31.6% ± 0.7 | | pay_rate=1 | 34.4% ± 0.7 |
+| train_rate=1.5 | 27.8% ± 1.0 | | train_rate=4 | 44.7% ± 1.0 |
+| plans=0 | 30.5% ± 0.8 | | plans=2 | 35.6% ± 0.7 |
+
+Both large gains make the bot bid less in the auction: `cash_rate` counts what a private
+pays itself at less, and a faster `train_rate` gives its income fewer operating rounds. The
+faster pace also makes the stock rounds weigh a share's income less. Together and further:
+
+| A, against copies of base with c24 | win | even |
+|---|---|---|
+| cash_rate=3,train_rate=4 | 48.5% ± 1.1 | 33.3% |
+| the same with income=0.5,price=0.25,rivals=0.5,rivals_mean=0.5 | 42.3% ± 1.1 | 33.3% |
+| cash_rate=4 | 47.0% ± 1.0 | 33.3% |
+| train_rate=6 | 46.0% ± 1.1 | 33.3% |
+| income=0.25, price=0, rivals=0.25 | 34.6%, 32.1%, 33.7% | 33.3% |
+| rivals_mean=0.75 | 28.7% ± 0.9 | 33.3% |
+| cash_rate=4,train_rate=6 | 49.6% ± 1.1 | 33.3% |
+| cash_rate=6,train_rate=6 | 49.9% ± 1.1 | 33.3% |
+| cash_rate=4,train_rate=10 | 48.3% ± 1.1 | 33.3% |
+
+From `cash_rate=6,train_rate=6`, against copies of it, only `rivals=0.5` still won (37.3% ±
+1.0); `income=0.5` lost 18.3%, `bid_rate=1` 24.9%, and price, rivals_mean, plans and
+pay_rate were level.
+
+The model was being shown the bot's own pace: a bot with `train_rate=6` gave c24 fewer
+operating rounds left than any position it learned from had. From b52ae52 a model reads its
+horizon at the default pace, as its training data does, and the default bot plays as
+before, byte for byte. `cash_rate=6,train_rate=6` then won 51.7% ± 1.0 against base,
+against 49.9% before, so its gain is in the hand-made parts. But base alone against copies
+of it, 30.2% before, now won 35.4% ± 1.0: a field of low bidders hands one high bidder the
+privates. So each candidate alone against a field of each other (with b52ae52):
+
+| A \ copies of | base | train_rate=6 | cash_rate=3,train_rate=6 | cash_rate=6,train_rate=6 | the same, rivals=0.5 |
+|---|---|---|---|---|---|
+| base | | 27.8% | 34.0% | 35.4% | 31.6% |
+| train_rate=6 | 45.4% | | 33.7% | 36.6% | |
+| cash_rate=3,train_rate=6 | 49.8% | 41.6% | | 35.3% | |
+| cash_rate=6,train_rate=6 | 51.7% | 45.0% | 39.1% | | 30.9% |
+| the same, rivals=0.5 | 49.8% | | | 37.0% | |
+
+Errors are about ± 1.0. Every field but the last is beaten by some bot.
+The rest against that last field: `train_rate=6` won 28.9% ± 1.0 and
+`cash_rate=3,train_rate=6` 30.5% ± 1.0. So no bot tried beats a field of
+`cash_rate=6,train_rate=6,rivals=0.5`, and against base it won 49.8% ± 1.1, 53.4% ± 1.1
+with seed 2, and 35.1% ± 0.9 with four players (even 25.0%). `base` takes those three
+settings.
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned

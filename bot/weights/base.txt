@@ -5,17 +5,25 @@
 # a private's income a quarter more than the evaluation does ("The auction's own income").
 # The rivals part gives a quarter of its weight to the rivals other than the best ("Rivals
 # beyond the leader"). Track plans count at full weight ("Track plans").
+#
+# The operating rounds are judged by c24, a model learned in 24 generations of games
+# (docs/fair-tests.md, "Generations 4 to 8, and the operating rounds alone"); the hand-made
+# parts judge the auction and the stock rounds, where the models sell and sit on the cash.
+# With c24, base won 36.4% and 36.1% against base without it, and 24.4% with four players.
+#
+# With c24 in place the hand-made weights were tuned again ("The hand-made weights, with c24
+# in the operating rounds"): the auction counts what a private pays itself at a seventh,
+# not a third (cash_rate 6), the game is expected to run at six trains an operating round,
+# not 2.5, and the rivals part has half its weight. That won 49.8% and 53.4% against the
+# bot before, and 35.1% with four players (even 25.0%), and no bot tried beats a field of it.
 worth 1
 income 1
 price 0.5
 plans 1
-rivals 1
+rivals 0.5
 bid_rate 1.25
 rivals_mean 0.25
-# The operating rounds are judged by c24, a model learned in 24 generations of games
-# (docs/fair-tests.md, "Generations 4 to 8, and the operating rounds alone"); the hand-made
-# parts above judge the auction and the stock rounds, where the models sell and sit on the
-# cash. With c24, base won 36.4% and 36.1% against base without it, and 24.4% with four
-# players.
+cash_rate 6
+train_rate 6
 model c24
 model_rounds 2
