@@ -114,9 +114,10 @@ and `whatif` open them directly. To add them to the human-game traces, see
 3. **A learned evaluation**: each player's expected share of the final worth from any
    position, learned from self-play outcomes and checked on the human games. Spec:
    `docs/03-learned-evaluation.md`. The hand-made evaluation stopped improving: no part added
-   after rivals won a fair test, and look-ahead lost on it. Under way: c24, a model from 24
-   generations of games, judges the default bot's operating rounds and beats the bot without
-   it; in the stock rounds the models still lose.
+   after rivals won a fair test, and look-ahead lost on it. Under way: c45, a model from 45
+   generations of games, judges the default bot's operating rounds; in the stock rounds the
+   models still lose. Tuning the hand-made weights again with a model in place, then
+   training on the new bot's games, has paid off once each.
 4. **Look-ahead** for shares, trains and dividends beyond the current turn, on the learned
    evaluation. Spec: `docs/04-look-ahead.md`; a first version lost and is parked.
 5. **Track plans** that span several turns.

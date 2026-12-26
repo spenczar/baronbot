@@ -730,6 +730,31 @@ The rest against that last field: `train_rate=6` won 28.9% ± 1.0 and
 with seed 2, and 35.1% ± 0.9 with four players (even 25.0%). `base` takes those three
 settings.
 
+## Generations 37 to 48, on the refit base
+
+From generation 37 the games are the refit base's (`data/base-r.txt`, with c24 in every
+seat's operating rounds) and the models read their horizon at the training pace (b52ae52).
+Each model is tested in base's operating rounds against base with c24:
+
+| model | against base | against the model before | even |
+|---|---|---|---|
+| c37 | 33.3% ± 0.9 | (c36 unchanged) | 33.3% |
+| c38 | 35.6% ± 1.0 | 35.1% ± 0.9 | 33.3% |
+| c40 | 36.6% ± 1.0 | 32.7% ± 1.0 | 33.3% |
+| c45 | 35.3% ± 1.0 | 33.4% ± 0.9 | 33.3% |
+
+The others kept their start. The loss the epoch is chosen by moved only in the fifth
+decimal, as before; the gain shows only in play. The three that changed, against base:
+
+| A, against copies of base | seed 2 | four players (even 25.0%) |
+|---|---|---|
+| base, c38 | 38.0% ± 1.0 | 25.7% ± 0.7 |
+| base, c40 | 36.7% ± 1.0 | 27.1% ± 0.8 |
+| base, c45 | 38.9% ± 1.0 | 27.9% ± 0.8 |
+
+So `base` takes c45. A new base let the generations move again for a while, which the
+games of the old one no longer did.
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned
