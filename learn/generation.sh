@@ -76,32 +76,34 @@ log=$DATA/gen-$k.log
         echo "generation 0, $(date): $BASE against itself, $SELF files of $GAMES games"
         i=1
         while [ "$i" -le "$SELF" ]; do
-            if [ ! -e "$DATA/self-$i.f32" ]; then
+            if [ ! -e "$DATA/self-$i.txt" ]; then
                 "$BIN/examples/botgames" --games "$GAMES" \
                     --from "traces/big-100$(((i - 1) % 10))000.txt.gz" --seats "$BASE" \
                     --explore 0.05 --seed $((6 + i)) --out "$DATA/self-$i.txt.gz"
-                # under another name until whole, since a file that exists is kept
+                # under another name until whole, since a file whose header exists is kept
                 "$BIN/positions" --out "$DATA/part-$i" "$DATA/self-$i.txt.gz:0.02"
+                mv "$DATA/part-$i.f32.zst" "$DATA/self-$i.f32.zst"
                 mv "$DATA/part-$i.txt" "$DATA/self-$i.txt"
-                mv "$DATA/part-$i.f32" "$DATA/self-$i.f32"
             fi
             i=$((i + 1))
         done
     fi
     data=""
-    for f in "$DATA"/self-*.f32 "$DATA"/gen-*.f32; do
+    # each data file by its header, written last, whether its records are packed by
+    # columns (.f32.zst) or plain (.f32, before December 26, 2026)
+    for f in "$DATA"/self-*.txt "$DATA"/gen-*.txt; do
         if [ ! -e "$f" ]; then continue; fi
         # generation 0's games are the self-* files
         case $f in
         */self-*) g=0 ;;
-        *) g=${f##*/gen-} && g=${g%.f32} ;;
+        *) g=${f##*/gen-} && g=${g%.txt} ;;
         esac
         if [ "$g" -ge $((k - 1)) ]; then
-            data="$data ${f%.f32}"
+            data="$data ${f%.txt}"
         elif [ "$g" -eq 0 ]; then
-            data="$data ${f%.f32}:$SELF_KEEP"
+            data="$data ${f%.txt}:$SELF_KEEP"
         else
-            data="$data ${f%.f32}:$OLD"
+            data="$data ${f%.txt}:$OLD"
         fi
     done
     init=""

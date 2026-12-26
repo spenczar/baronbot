@@ -133,8 +133,11 @@ Python is needed only to train.
 - `bot/src/features.rs`: a position and a decider to a feature vector per player. Python
   never computes features; it reads what Rust wrote, so training and play see the same
   numbers.
-- `bot/src/bin/positions.rs`: traces to training data, as raw little-endian `f32` arrays
-  with a short text header naming the features.
+- `bot/src/bin/positions.rs`: traces to training data, as little-endian `f32` arrays
+  with a short text header naming the features. Since December 26, 2026 the arrays are
+  stored a column at a time and compressed with the `zstd` command (`bot/src/columns.rs`,
+  `brew install zstd`), about ten times smaller than records one after another, which
+  `learn/data.py` still reads; `learn/pack.py` converts the plain files.
 - `learn/`: a small Python project managed with `uv`, its versions pinned in a lock file.
   `stage_a.py` and `stage_b.py` fit the two stages and write their weights as text, with
   progress and the held-out foresight; `generation.sh` runs one generation of stage C; and

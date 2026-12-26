@@ -6,8 +6,9 @@
 //! game and position so the same inputs give the same file. Games listed in
 //! games/human-test.txt (or --test FILE) are marked as held out when the input is human.
 //!
-//! Writes OUT.f32, fixed-size records of little-endian f32, and OUT.txt, which names every
-//! column and the games. A record is: game index, human, held out, phase, round (0 auction,
+//! Writes OUT.f32.zst, fixed-size records of little-endian f32 stored a column at a time and
+//! compressed (`bot::columns`), and OUT.txt, which names every column and the games. A
+//! record is: game index, human, held out, phase, round (0 auction,
 //! 1 stock, 2 operating), round start, players, decider's seat; then the game's features;
 //! then four players' features, the decider first and then seat order, zeros past the
 //! game's players; then the same four players' final worth. Then what came later, which a
@@ -22,6 +23,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bot::columns;
 use bot::features::{features, game_names, own_horizon, player_names};
 use bot::player::decider;
 use bot::rng::mix;
@@ -228,19 +230,18 @@ fn main() {
         + MAX_PLAYERS * player_names().len()
         + MAX_PLAYERS
         + AUX.iter().map(|a| a.1).sum::<usize>();
-    let mut bytes = Vec::new();
-    let mut count = 0;
-    for (_, recs) in &done {
-        assert_eq!(recs.len() % width, 0);
-        count += recs.len() / width;
-        for x in recs {
-            bytes.extend(x.to_le_bytes());
-        }
-    }
-    std::fs::write(format!("{out}.f32"), &bytes)
-        .unwrap_or_else(|e| fail(&format!("{out}.f32: {e}")));
+    let rows: Vec<&[f32]> = done
+        .iter()
+        .flat_map(|(_, recs)| {
+            assert_eq!(recs.len() % width, 0);
+            recs.chunks(width)
+        })
+        .collect();
+    let count = rows.len();
+    columns::write(&format!("{out}.f32.zst"), &rows).unwrap_or_else(|e| fail(&e));
     let mut head = String::new();
     head += &format!("records {count}\nwidth {width}\nplayers {MAX_PLAYERS}\n");
+    head += columns::LAYOUT;
     head += &format!("meta {}\n", META.join(" "));
     head += &format!("game {}\n", game_names().join(" "));
     head += &format!("player {}\n", player_names().join(" "));

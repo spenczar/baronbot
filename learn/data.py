@@ -1,5 +1,6 @@
 """Reads the training data that bot/src/bin/positions.rs writes."""
 
+import subprocess
 from dataclasses import dataclass
 
 import numpy as np
@@ -69,40 +70,75 @@ def keep(local, fraction):
     return (h % np.uint64(1 << 20)).astype(np.float64) < fraction * (1 << 20)
 
 
+def header(prefix):
+    """A data file's header, by key, without its games' lines."""
+    head = {}
+    with open(prefix + ".txt") as f:
+        for line in f:
+            k, _, v = line.rstrip("\n").partition(" ")
+            if k != "g":
+                head[k] = v
+    return head
+
+
+def records(prefix, head):
+    """A data file's records, (N, width): mapped from PREFIX.f32, or, for a file laid out by
+    columns (bot/src/columns.rs), unpacked from PREFIX.f32.zst into memory and seen by rows."""
+    width, n = int(head["width"]), int(head["records"])
+    if head.get("layout") == "columns":
+        out = subprocess.run(["zstd", "-dcq", prefix + ".f32.zst"], capture_output=True,
+                             check=True).stdout
+        return np.frombuffer(out, dtype="<f4").reshape(width, n).T
+    return np.memmap(prefix + ".f32", dtype="<f4", mode="r").reshape(-1, width)
+
+
+def games_of(prefix, head):
+    """A data file's first column, each record's game; from a file laid out by columns,
+    unpacking only that much."""
+    if head.get("layout") != "columns":
+        return np.array(records(prefix, head)[:, 0])
+    n = int(head["records"])
+    with subprocess.Popen(["zstd", "-dcq", prefix + ".f32.zst"],
+                          stdout=subprocess.PIPE) as p:
+        first = p.stdout.read(4 * n)
+        p.kill()
+    assert len(first) == 4 * n, f"{prefix}: shorter than its header says"
+    return np.frombuffer(first, dtype="<f4")
+
+
 def load(*prefixes):
-    """Reads and joins data files, numbering games apart. The files are mapped, and each
-    column copied once into arrays made to fit them all. `PREFIX:FRACTION` keeps that
-    fraction of a file's games: older generations' games, cut down, leave room for the
-    newest in memory."""
-    raws = []
+    """Reads and joins data files, numbering games apart, each column copied once into
+    arrays made to fit them all; one file at a time is unpacked or mapped. `PREFIX:FRACTION`
+    keeps that fraction of a file's games: older generations' games, cut down, leave room
+    for the newest in memory."""
+    files = []
     for arg in prefixes:
         prefix, _, fraction = arg.partition(":")
-        head = {}
-        with open(prefix + ".txt") as f:
-            for line in f:
-                k, _, v = line.rstrip("\n").partition(" ")
-                if k != "g":
-                    head[k] = v
-        width = int(head["width"])
-        raw = np.memmap(prefix + ".f32", dtype="<f4", mode="r").reshape(-1, width)
+        head = header(prefix)
+        rows = None
         if fraction:
-            raw = raw[np.flatnonzero(keep(raw[:, 0].astype(np.int64), float(fraction)))]
+            rows = np.flatnonzero(keep(games_of(prefix, head).astype(np.int64), float(fraction)))
         aux = [(k, int(w)) for k, _, w in (x.partition(":") for x in head.get("aux", "").split())]
-        raws.append((raw, (head["meta"].split(), head["game"].split(), head["player"].split()),
-                     aux))
-    meta_names, game_names, player_names = raws[0][1]
+        names = (head["meta"].split(), head["game"].split(), head["player"].split())
+        count = int(head["records"]) if rows is None else len(rows)
+        files.append((prefix, head, rows, names, aux, count))
+    meta_names, game_names, player_names = files[0][3]
     # the blocks any file has; files from before them still load beside newer ones
-    common = list(dict.fromkeys(a for r in raws for a in r[2]))
+    common = list(dict.fromkeys(a for f in files for a in f[4]))
     nm, ng, np_ = len(meta_names), len(game_names), len(player_names)
-    rows = sum(len(r[0]) for r in raws)
-    d = Data(np.empty((rows, nm), np.float32), np.empty((rows, ng), np.float32),
-             np.empty((rows, 4, np_), np.float32), np.empty((rows, 4), np.float32),
-             game_names, player_names, np.empty(rows, np.int64), meta_names,
-             {k: np.full((rows, w), np.nan, np.float32) for k, w in common})
+    total = sum(f[5] for f in files)
+    d = Data(np.empty((total, nm), np.float32), np.empty((total, ng), np.float32),
+             np.empty((total, 4, np_), np.float32), np.empty((total, 4), np.float32),
+             game_names, player_names, np.empty(total, np.int64), meta_names,
+             {k: np.full((total, w), np.nan, np.float32) for k, w in common})
     at, offset = 0, 0
-    for raw, names, aux in raws:
-        assert names == raws[0][1], "data files with different columns"
-        end = at + len(raw)
+    for prefix, head, rows, names, aux, count in files:
+        assert names == files[0][3], "data files with different columns"
+        raw = records(prefix, head)
+        assert len(raw) == int(head["records"]), f"{prefix}: not as long as its header says"
+        if rows is not None:
+            raw = raw[rows]
+        end = at + count
         d.meta[at:end] = raw[:, :nm]
         d.local[at:end] = d.meta[at:end, 0]
         games = int(d.meta[at:end, 0].max()) + 1 if end > at else 0
@@ -118,9 +154,10 @@ def load(*prefixes):
             place += w
         assert place == raw.shape[1], "columns past the final worth not named on the aux line"
         at = end
+        del raw
     for k in list(d.aux):
         if k.startswith("own_"):
-            d.aux[k] = d.aux[k].reshape(rows, 4, -1)
+            d.aux[k] = d.aux[k].reshape(total, 4, -1)
     return d
 
 

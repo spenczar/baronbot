@@ -2,6 +2,7 @@
 //! docs/02-fair-test.md is the specification.
 
 pub mod auction;
+pub mod columns;
 pub mod eval;
 pub mod fair;
 pub mod features;

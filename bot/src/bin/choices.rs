@@ -13,7 +13,7 @@
 //! player preferred, whoever played on. With 241 games there are few outcomes and many
 //! choices.
 //!
-//! OUT.f32: one record per candidate, laid out as `positions` writes them (meta, game
+//! OUT.f32.zst: one record per candidate, laid out as `positions` writes them (meta, game
 //! features, four players' features from the end position's decider, final worth), with
 //! three more meta columns: the decision's number, 1 for the turn the person played, and
 //! the deciding person's slot among the four players. A candidate the same as the person's
@@ -25,6 +25,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bot::columns;
 use bot::eval::{horizon, settled};
 use bot::features::{features, game_names, player_names};
 use bot::player::{Brain, Player, decider, playable};
@@ -269,35 +270,33 @@ fn main() {
     done.sort_by_key(|x| x.0);
     let ngame = game_names().len();
     let width = META.len() + ngame + MAX_PLAYERS * player_names().len() + MAX_PLAYERS;
-    let (mut bytes, mut root_bytes) = (Vec::new(), Vec::new());
-    let (mut count, mut decisions) = (0, 0);
-    for (_, recs, roots) in &done {
+    let mut root_bytes = Vec::new();
+    let mut decisions = 0;
+    for (_, recs, roots) in &mut done {
         assert_eq!(recs.len() % width, 0);
         assert_eq!(roots.len() % ngame, 0);
-        for r in recs.chunks(width) {
-            for (j, x) in r.iter().enumerate() {
-                let x = if j == CHOICE {
-                    x + decisions as f32
-                } else {
-                    *x
-                };
-                bytes.extend(x.to_le_bytes());
-            }
+        // each game numbered its decisions from 0
+        for r in recs.chunks_mut(width) {
+            r[CHOICE] += decisions as f32;
         }
-        count += recs.len() / width;
         decisions += roots.len() / ngame;
-        for x in roots {
+        for x in roots.iter() {
             root_bytes.extend(x.to_le_bytes());
         }
     }
     // decision numbers are kept as f32, exact only to 2^24
     assert!(decisions < 1 << 24);
-    std::fs::write(format!("{out}.f32"), &bytes)
-        .unwrap_or_else(|e| fail(&format!("{out}.f32: {e}")));
+    let rows: Vec<&[f32]> = done
+        .iter()
+        .flat_map(|(_, recs, _)| recs.chunks(width))
+        .collect();
+    let count = rows.len();
+    columns::write(&format!("{out}.f32.zst"), &rows).unwrap_or_else(|e| fail(&e));
     std::fs::write(format!("{out}.root.f32"), &root_bytes)
         .unwrap_or_else(|e| fail(&format!("{out}.root.f32: {e}")));
     let mut head = String::new();
     head += &format!("records {count}\ndecisions {decisions}\nwidth {width}\n");
+    head += columns::LAYOUT;
     head += &format!("players {MAX_PLAYERS}\nbot {spec}\n");
     head += &format!("meta {}\n", META.join(" "));
     head += &format!("game {}\n", game_names().join(" "));
