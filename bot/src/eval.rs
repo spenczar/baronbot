@@ -53,7 +53,7 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 7] = [
+pub const SETTINGS: [&str; 8] = [
     "pay_rate",
     "train_rate",
     "cash_rate",
@@ -61,6 +61,7 @@ pub const SETTINGS: [&str; 7] = [
     "rivals_mean",
     "plan_lays",
     "model_rounds",
+    "model_plans",
 ];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
@@ -80,7 +81,12 @@ pub const PLAN_LAYS: usize = 5;
 /// which rounds a model judges, for finding where it goes wrong: 1 the stock rounds, 2 the
 /// operating rounds, 3 both; the hand-made parts judge the others
 pub const MODEL_ROUNDS: usize = 6;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0];
+/// how much the track plans count beside a model where it judges: a model reads no map, so
+/// a lay that takes a company toward a stop rounds away is worth nothing to it now. The
+/// plans part, in money, is turned into the model's units, thousandths of the players'
+/// whole worth, and weighted by this; 0 for the model alone
+pub const MODEL_PLANS: usize = 7;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0];
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -1022,6 +1028,13 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
         let shares = net::get(w.model).shares(s, root);
         let mut out = Score::default();
         out.0[MODEL] = 1000.0 * (shares[me] - rivals(s.n(), me, w, |p| shares[p]));
+        let k = w.settings[MODEL_PLANS];
+        if k != 0.0 && w.parts[PLANS] != 0.0 && !s.over() {
+            let st = standings(s, w, root);
+            let total: f64 = (0..s.n()).map(|p| s.worth(p).max(0) as f64).sum();
+            let plan = |p: usize| st[p][PLANS];
+            out.0[PLANS] = k * 1000.0 * (plan(me) - rivals(s.n(), me, w, plan)) / total.max(1.0);
+        }
         return out;
     }
     let st = standings(s, w, root);

@@ -11,6 +11,8 @@ use crate::search::{self, Bot};
 /// 100 deals were ten games and the error bars three times too small.
 pub const DEFAULT_NOISE: f64 = 0.002;
 
+// A player is made once per seat, so a bot's settings sit in the enum unboxed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum Brain {
     /// Picks uniformly among the legal moves.
