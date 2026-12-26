@@ -114,7 +114,7 @@ and `whatif` open them directly. To add them to the human-game traces, see
 3. **A learned evaluation**: each player's expected share of the final worth from any
    position, learned from self-play outcomes and checked on the human games. Spec:
    `docs/03-learned-evaluation.md`. The hand-made evaluation stopped improving: no part added
-   after rivals won a fair test, and look-ahead lost on it. Under way: c45, a model from 45
+   after rivals won a fair test, and look-ahead lost on it. Under way: c52, a model from 52
    generations of games, judges the default bot's operating rounds; in the stock rounds the
    models still lose. Tuning the hand-made weights again with a model in place, then
    training on the new bot's games, has paid off once each.

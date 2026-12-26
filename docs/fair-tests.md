@@ -763,6 +763,25 @@ copies of it: income 0.75 22.2%, 1.25 34.8%; price 0.25 35.4%, 0.75 32.9%; plans
 level at seed 2 (33.7% ± 0.9) and with four players (26.4% ± 0.8, even 25.0%). The weights
 have settled for c45.
 
+## Generations 49 to 54, keeping the last epoch
+
+The epoch a generation keeps was the one with the lowest loss on the choosing games, which
+moves in the fifth decimal while play changes, and c46 to c48 kept their start. Generations
+49 to 54 went on from c45 on base with c45, each keeping its last epoch (`KEEP=last`):
+
+| model | choosing loss, start and kept | against base | against the model before | even |
+|---|---|---|---|---|
+| c49 | 1.1563, 1.1563 | 34.3% ± 0.9 | (the same) | 33.3% |
+| c50 | 1.1562, 1.1562 | 33.4% ± 1.0 | 33.9% ± 0.9 | 33.3% |
+| c51 | 1.1564, 1.1565 | 33.9% ± 0.9 | 33.2% ± 1.0 | 33.3% |
+| c52 | 1.1563, 1.1563 | 36.8% ± 1.0 | 34.0% ± 0.9 | 33.3% |
+| c53 | 1.1566, 1.1566 | 34.8% ± 1.0 | 32.3% ± 0.9 | 33.3% |
+| c54 | 1.1569, 1.1569 | 34.1% ± 1.0 | 33.5% ± 0.9 | 33.3% |
+
+None lost to c45, where the best epoch would have kept it, and the loss crept up 0.0006.
+c52 with seed 2 won 35.1% ± 0.9 and with four players 25.5% ± 0.8 (even 25.0%), as good
+as c24's tests when it joined base, so `base` takes c52.
+
 ## The auction's own income
 
 Stage A's higher income weight won it eight points in the auction (below, "A learned

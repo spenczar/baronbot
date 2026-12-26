@@ -19,6 +19,8 @@
 #
 # Generations 37 to 48 then trained on games of that bot, and c45 replaced c24: 35.3% and
 # 38.9% against it, and 27.9% with four players ("Generations 37 to 48, on the refit base").
+# c52, from generations that keep their last epoch, replaced c45: 36.8% and 35.1% against
+# it, and 25.5% with four players ("Generations 49 to 54, keeping the last epoch").
 worth 1
 income 1
 price 0.5
@@ -28,5 +30,5 @@ bid_rate 1.25
 rivals_mean 0.25
 cash_rate 6
 train_rate 6
-model c45
+model c52
 model_rounds 2
