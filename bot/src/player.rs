@@ -11,6 +11,14 @@ use crate::search::{self, Bot};
 /// 100 deals were ten games and the error bars three times too small.
 pub const DEFAULT_NOISE: f64 = 0.002;
 
+/// How surely another player makes their best choice, in the units of the bot's score in a
+/// stock and an operating round (`search::Bot::temps`): fitted by `predict` to the 241
+/// human games' turns that base with c52 found, half of them (44.5 and 7.3). People made the
+/// search's best choice 29% of the time among 44 in a stock round and 69% among 4 in an
+/// operating round.
+pub const TEMP_STOCK: f64 = 45.0;
+pub const TEMP_OPERATING: f64 = 7.0;
+
 // A player is made once per seat, so a bot's settings sit in the enum unboxed.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
@@ -53,6 +61,11 @@ impl Player {
                 ahead_rounds: 0,
                 lines: 4,
                 reply_beam: 1,
+                forks: 1,
+                fork_min: 0.15,
+                fork_beam: 8,
+                temps: [TEMP_STOCK, TEMP_OPERATING],
+                risk: 0.0,
             })
         };
         let mut salt = 0;
@@ -69,6 +82,12 @@ impl Player {
                 ("ahead_rounds", Brain::Bot(b)) => b.ahead_rounds = v.parse().map_err(|_| bad())?,
                 ("lines", Brain::Bot(b)) => b.lines = v.parse().map_err(|_| bad())?,
                 ("reply_beam", Brain::Bot(b)) => b.reply_beam = v.parse().map_err(|_| bad())?,
+                ("forks", Brain::Bot(b)) => b.forks = v.parse().map_err(|_| bad())?,
+                ("fork_min", Brain::Bot(b)) => b.fork_min = v.parse().map_err(|_| bad())?,
+                ("fork_beam", Brain::Bot(b)) => b.fork_beam = v.parse().map_err(|_| bad())?,
+                ("temp_stock", Brain::Bot(b)) => b.temps[0] = v.parse().map_err(|_| bad())?,
+                ("temp_operating", Brain::Bot(b)) => b.temps[1] = v.parse().map_err(|_| bad())?,
+                ("risk", Brain::Bot(b)) => b.risk = v.parse().map_err(|_| bad())?,
                 (_, Brain::Bot(b)) => {
                     b.weights.set(k, v)?;
                     // the name shows which weights differ from the file
@@ -83,7 +102,31 @@ impl Player {
     pub fn describe(&self) -> String {
         match &self.brain {
             Brain::Random => format!("random salt={}", self.salt),
-            // look-ahead shows only when on, so reports without it read as before
+            // look-ahead shows only when on, and forks only when on, so reports without them
+            // read as before
+            Brain::Bot(b)
+                if (b.ahead > 0 || b.ahead_rounds > 0) && (b.forks > 1 || b.risk > 0.0) =>
+            {
+                format!(
+                    "{} beam={} ahead={} ahead_rounds={} lines={} reply_beam={} forks={} \
+                     fork_min={} fork_beam={} temp_stock={} temp_operating={} risk={} noise={} \
+                     salt={}",
+                    b.name,
+                    b.beam,
+                    b.ahead,
+                    b.ahead_rounds,
+                    b.lines,
+                    b.reply_beam,
+                    b.forks,
+                    b.fork_min,
+                    b.fork_beam,
+                    b.temps[0],
+                    b.temps[1],
+                    b.risk,
+                    b.noise,
+                    self.salt
+                )
+            }
             Brain::Bot(b) if b.ahead > 0 || b.ahead_rounds > 0 => format!(
                 "{} beam={} ahead={} ahead_rounds={} lines={} reply_beam={} noise={} salt={}",
                 b.name, b.beam, b.ahead, b.ahead_rounds, b.lines, b.reply_beam, b.noise, self.salt

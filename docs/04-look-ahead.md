@@ -67,6 +67,46 @@ where the answers matter most:
 
 Each form is its own fair test.
 
+## Forks
+
+A single future treats each reply as certain, and the bot then plays against that one line
+of play. Where the next player might sell Nord or might hold it, the bot can bank on the
+sale and be caught by the hold. Much of 1894 is weighing such forks: what a choice risks if
+a rival goes one way, and what it gains if they go the other. So, with `forks` above 1:
+
+1. At another player's turn in the play-out, outside the auction, search their turn as they
+   would (`fork_beam`, default 8, from their seat) and group its complete turns into
+   choices by their gist (`search::gist`): a turn's moves as a set, without the tiles laid,
+   the steps passed, the run's amount or the price paid for a private or another company's
+   train. Turns that differ only in these are one choice made in different ways.
+2. A choice's chance goes as exp(score / temp), with a temperature for stock rounds and one
+   for operating rounds, in the units of the bot's score there (the hand-made parts in
+   stock rounds, the model in operating rounds). Follow the best choice and every other made
+   at least `fork_min` of the time (default 0.15) as futures of their own, their chances
+   scaled to sum to 1. A near-sure choice does not fork.
+3. Futures are played a turn at a time, the likeliest first, until a line has `forks`
+   futures; the rest play on as one future each. The bot's own turns never fork: it makes
+   its best choice, as before.
+4. A line scores its futures' scores weighted by their chances.
+
+The temperatures come from people: `predict` searches each turn a person began in the 241
+human games and finds the chances that make their choices likeliest. Among the turns the
+search found (the forks can follow only those), people made its best choice 29% of the time
+in stock rounds, among about 44 choices, and 69% in operating rounds, among about 4; the
+likeliest temperatures were 44.5 and 7.3, so the defaults are 45 and 7. In operating rounds
+44% of people's turns were none of the search's, mostly another token, another number of
+trains or another private bought; over every turn the chances barely beat picking at random.
+
+The replies at beam 1 are weaker than the bot is: at one position of game 7 a reply ran a
+company for 60 where beam 8 found 240. A single future at `reply_beam=8` tells how much of
+what forks bring is only better replies.
+
+With `risk` above 0, a future scores the bot's chance to win there, not its margin: its
+predicted share of the final worth raised to `risk` over everyone's, as `winprob` reckons it
+(9.1 fits c24). Averaged over futures, the chance counts a future that loses the game at
+its cost: ahead, the bot avoids a gamble; behind, it takes one. It also weighs each rival by
+how likely they are to win, rather than the best rival and a quarter of the mean.
+
 ## Easy to get wrong
 
 - **Time passes in a reply.** The search scores every line with the root's horizon, the
@@ -97,4 +137,4 @@ Each form is its own fair test.
 
 - A learned evaluation (step 3).
 - Track plans across several turns (step 5).
-- Modelling how people reply, from the human games.
+- Modelling how people reply, beyond the temperatures `predict` fits.

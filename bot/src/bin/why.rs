@@ -85,11 +85,20 @@ fn main() {
     let mut rng = decision_rng(0, at, player.salt);
     let lines = search(&s, bot, &mut rng);
     println!("{} complete turns scored; best first", lines.len());
-    let lines = if bot.ahead > 0 {
+    let lines = if bot.ahead > 0 || bot.ahead_rounds > 0 {
+        let span = match (bot.ahead, bot.ahead_rounds) {
+            (t, 0) => format!("{t} turns"),
+            (0, r) => format!("{r} rounds"),
+            (t, r) => format!("{t} turns or {r} rounds"),
+        };
+        let forks = if bot.forks > 1 {
+            format!(" in up to {} futures", bot.forks)
+        } else {
+            String::new()
+        };
         println!(
-            "the best {} played out {} turns, then scored there",
+            "the best {} played out {span}{forks}, then scored there",
             bot.lines.clamp(1, lines.len()),
-            bot.ahead
         );
         look_ahead(&s, lines, bot, &mut rng)
     } else {
@@ -119,9 +128,19 @@ fn main() {
             parts.join(" "),
             moves.join("; ")
         );
-        if !replies.is_empty() {
-            let r: Vec<String> = replies.iter().map(|m| m.to_string()).collect();
-            println!("{:>12}then: {}", "", r.join("; "));
+        for f in replies {
+            let r: Vec<String> = f.replies.iter().map(|m| m.to_string()).collect();
+            if replies.len() == 1 {
+                println!("{:>12}then: {}", "", r.join("; "));
+            } else {
+                println!(
+                    "{:>12}{:>3.0}% {:.1} then: {}",
+                    "",
+                    100.0 * f.chance,
+                    f.score.total(),
+                    r.join("; ")
+                );
+            }
         }
         if show_outlook {
             let mut end = s;
