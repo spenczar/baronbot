@@ -10,7 +10,12 @@
 //! column and the games. A record is: game index, human, held out, phase, round (0 auction,
 //! 1 stock, 2 operating), round start, players, decider's seat; then the game's features;
 //! then four players' features, the decider first and then seat order, zeros past the
-//! game's players; then the same four players' final worth.
+//! game's players; then the same four players' final worth. Then what came later, which a
+//! model can learn to foresee beside the final worth: the same four players' percent of each
+//! company at the start of the next stock round, of the one after, and at the end (the end
+//! when there is no such round); and each company's next run and the total of its runs to
+//! the end, a run at the position itself included. OUT.txt names these blocks and their
+//! widths on its `aux` line.
 
 use std::collections::HashSet;
 use std::io::Write as _;
@@ -21,7 +26,8 @@ use bot::features::{features, game_names, own_horizon, player_names};
 use bot::player::decider;
 use bot::rng::mix;
 use bot::starts::{TraceGame, read_trace};
-use sim::{MAX_PLAYERS, Move, Round, State};
+use sim::data::CORP_NAMES;
+use sim::{Kind, MAX_PLAYERS, Move, NCORPS, Round, State};
 
 const META: [&str; 8] = [
     "game",
@@ -33,6 +39,27 @@ const META: [&str; 8] = [
     "players",
     "decider",
 ];
+
+/// The blocks after the final worth, with their widths.
+const AUX: [(&str, usize); 5] = [
+    ("own_next", MAX_PLAYERS * NCORPS),
+    ("own_next2", MAX_PLAYERS * NCORPS),
+    ("own_end", MAX_PLAYERS * NCORPS),
+    ("run_next", NCORPS),
+    ("run_total", NCORPS),
+];
+
+type Holdings = [[u8; NCORPS]; MAX_PLAYERS];
+
+fn holdings(s: &State) -> Holdings {
+    let mut out = [[0; NCORPS]; MAX_PLAYERS];
+    for (p, row) in out.iter_mut().enumerate().take(s.n()) {
+        for (c, x) in row.iter_mut().enumerate() {
+            *x = s.percent(p, c) as u8;
+        }
+    }
+    out
+}
 
 struct Input {
     games: Vec<TraceGame>,
@@ -53,10 +80,23 @@ fn records(g: &TraceGame, index: usize, human: bool, held_out: bool, rate: f64) 
         .iter()
         .map(|m| Move::parse(m).unwrap_or_else(|| fail(&format!("{}: bad move {m}", g.name))))
         .collect();
+    // the whole game first: who held what at each stock round's start, and every run
     let mut s = State::new(&g.setup);
-    for &m in &moves {
+    let mut srs: Vec<(usize, Holdings)> = Vec::new();
+    let mut runs: Vec<(usize, usize, f32)> = Vec::new();
+    let mut last = None;
+    for (i, &m) in moves.iter().enumerate() {
+        let round = (s.round, s.turn, s.round_num);
+        if s.round == Round::Stock && last != Some(round) {
+            srs.push((i, holdings(&s)));
+        }
+        last = Some(round);
+        if m.kind() == Kind::Run {
+            runs.push((i, s.operator(), m.lo() as f32));
+        }
         s.apply(m);
     }
+    let end = holdings(&s);
     let worth: Vec<f32> = (0..s.n()).map(|p| s.worth(p) as f32).collect();
     let n = s.n();
     let plen = player_names().len();
@@ -96,6 +136,25 @@ fn records(g: &TraceGame, index: usize, human: bool, held_out: bool, rate: f64) 
             for k in 0..MAX_PLAYERS {
                 out.push(if k < n { worth[(me + k) % n] } else { 0.0 });
             }
+            let mut later = srs.iter().filter(|x| x.0 > i).map(|x| &x.1);
+            let next = later.next().unwrap_or(&end);
+            let next2 = later.next().unwrap_or(&end);
+            for h in [next, next2, &end] {
+                for k in 0..MAX_PLAYERS {
+                    if k < n {
+                        out.extend(h[(me + k) % n].iter().map(|&x| x as f32));
+                    } else {
+                        out.extend([0.0; NCORPS]);
+                    }
+                }
+            }
+            let (mut first, mut total) = ([None; NCORPS], [0.0; NCORPS]);
+            for &(_, c, x) in runs.iter().filter(|r| r.0 >= i) {
+                first[c] = first[c].or(Some(x));
+                total[c] += x;
+            }
+            out.extend(first.iter().map(|x| x.unwrap_or(0.0)));
+            out.extend(total);
         }
         s.apply(m);
     }
@@ -164,7 +223,11 @@ fn main() {
         hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
     done.sort_by_key(|x| x.0);
-    let width = META.len() + game_names().len() + MAX_PLAYERS * player_names().len() + MAX_PLAYERS;
+    let width = META.len()
+        + game_names().len()
+        + MAX_PLAYERS * player_names().len()
+        + MAX_PLAYERS
+        + AUX.iter().map(|a| a.1).sum::<usize>();
     let mut bytes = Vec::new();
     let mut count = 0;
     for (_, recs) in &done {
@@ -182,6 +245,9 @@ fn main() {
     head += &format!("game {}\n", game_names().join(" "));
     head += &format!("player {}\n", player_names().join(" "));
     head += "target final_worth\n";
+    let aux: Vec<String> = AUX.iter().map(|(k, w)| format!("{k}:{w}")).collect();
+    head += &format!("aux {}\n", aux.join(" "));
+    head += &format!("corps {}\n", CORP_NAMES.join(" "));
     for (k, (inp, g)) in jobs.iter().enumerate() {
         let held_out = inp.human && held.contains(&g.name);
         head += &format!(

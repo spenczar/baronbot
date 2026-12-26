@@ -20,6 +20,12 @@ alone is not: one that scored players from their features alone (`--gate 0 --res
   loss is that of the person's turn, weighted by `--choice-weight` against the outcomes'.
   An outcome says what a position came to under the players who played it on, so bots'
   games teach what positions are worth to bots; a choice says what a good player preferred.
+- `--aux W`: the residual also learns to foresee what came later (positions.rs), weighted
+  by W against the outcomes: each player's share of each company at the next two stock
+  rounds and at the end, as chances of 0% to 100% in tens, and each company's next run and
+  the total of its runs to the end, as a mean and a spread. What foretells those is much of
+  what foretells the final worth, and there are 126 of them to each position's one
+  outcome. The heads are not written to the model file; the bot reads the residual alone.
 """
 
 import argparse
@@ -60,8 +66,15 @@ def mlp(n, hidden, out):
     return nn.Sequential(*layers, last)
 
 
+# what `--aux` foresees: three times each player's share of each company, in 11 steps of
+# 10%; each company's next run, in hundreds, and the total of its runs, in thousands
+OWN = ["own_next", "own_next2", "own_end"]
+STEPS = 11
+RUNS = [("run_next", 100.0), ("run_total", 1000.0)]
+
+
 class Model(nn.Module):
-    def __init__(self, n, ngate, gate, residual, plain):
+    def __init__(self, n, ngate, gate, residual, plain, ncorps=0):
         super().__init__()
         start = torch.zeros(len(PARTS))
         if not plain:
@@ -69,16 +82,46 @@ class Model(nn.Module):
         self.weights = nn.Parameter(start, requires_grad=not plain)
         self.gate = mlp(ngate, [gate], len(PARTS)) if gate else None
         self.residual = mlp(n, [residual, residual], 1) if residual else None
+        self.own = self.runs = None
+        if ncorps:
+            self.own = nn.Linear(residual, len(OWN) * ncorps * STEPS)
+            self.runs = nn.Linear(residual, len(RUNS) * ncorps * 2)
+            nn.init.zeros_(self.own.weight)
+            nn.init.zeros_(self.runs.weight)
+            # where each share now tends to go, by horizon: at first, mostly nowhere, which
+            # is a strong guess the hidden layer then corrects; and each run as a multiple of
+            # the company's revenue now
+            self.moves = nn.Parameter(4.0 * torch.eye(STEPS).repeat(len(OWN), 1, 1))
+            self.per_revenue = nn.Parameter(torch.zeros(len(RUNS)))
 
-    def forward(self, g, x, parts, mask):
-        """`g`: the game features the gate reads; `x`: each player's inputs, for the residual."""
+    def forward(self, g, x, parts, mask, hidden=False):
+        """`g`: the game features the gate reads; `x`: each player's inputs, for the residual.
+        With `hidden`, also the residual's last hidden layer, which the aux heads read."""
         w = self.weights.expand(len(parts), -1)
         if self.gate is not None:
             w = w + self.gate(g)
         s = (parts * w[:, None, :]).sum(-1)
+        h = None
         if self.residual is not None:
-            s = s + self.residual(x).squeeze(-1)
-        return s.masked_fill(~mask, float("-inf"))
+            h = self.residual[:-1](x)
+            s = s + self.residual[-1](h).squeeze(-1)
+        s = s.masked_fill(~mask, float("-inf"))
+        return (s, h) if hidden else s
+
+    def foresee(self, h, mask, now, revenue):
+        """From the hidden layer, (N, 4, len(OWN), C, STEPS) logits of each player's shares,
+        from the steps they hold `now` (N, 4, C); and (N, len(RUNS), C, 2) means and log
+        variances of the runs, from the real players' hidden layers averaged and each
+        company's `revenue` (N, C)."""
+        n = len(h)
+        own = self.own(h).reshape(n, 4, len(OWN), -1, STEPS)
+        # moves[horizon, now] is the row of logits for a share held at step `now`
+        own = own + self.moves[:, now].permute(1, 2, 0, 3, 4)
+        m = mask[:, :, None].float()
+        pooled = (h * m).sum(1) / m.sum(1).clamp(min=1)
+        runs = self.runs(pooled).reshape(n, len(RUNS), -1, 2)
+        mu = runs[..., 0] + self.per_revenue[None, :, None] * revenue[:, None, :]
+        return own, torch.stack([mu, runs[..., 1]], -1)
 
 
 def write_layers(f, seq, first=None):
@@ -160,6 +203,9 @@ def main():
     ap.add_argument("--rivals-mean", type=float, default=0.25,
                     help="as the bot that will play the model sets it (bot/weights)")
     ap.add_argument("--target", choices=["share", "win"], default="share")
+    ap.add_argument("--aux", type=float, default=0.0,
+                    help="weight of foreseeing what came later (needs --residual and data "
+                    "with the aux blocks); 0 leaves it out")
     ap.add_argument("--keep", choices=["best", "last"], default="best",
                     help="the epoch kept: the best on the choosing games, or the last, since "
                     "that loss moves in the fifth decimal while play changes")
@@ -199,7 +245,12 @@ def main():
           f"{valid.sum()} choosing the epoch, {test_h.sum()} held-out human, "
           f"{test_s.sum()} held-out self-play", flush=True)
 
-    model = Model(n, len(read), 0 if a.plain else a.gate, a.residual, a.plain)
+    ncorps = 0
+    if a.aux:
+        assert a.residual and all(k in (d.aux or {}) for k in OWN + [r for r, _ in RUNS]), \
+            "--aux needs --residual and data with the aux blocks"
+        ncorps = d.aux["run_next"].shape[1]
+    model = Model(n, len(read), 0 if a.plain else a.gate, a.residual, a.plain, ncorps)
     if a.init:
         mean, std = read_model(a.init, model, read, (ng, np_))
         assert len(mean) == n, "a model with other inputs"
@@ -211,6 +262,19 @@ def main():
     T = torch.tensor(d.target(a.target), dtype=torch.float32)
     M = torch.tensor(mask)
     W = torch.tensor(np.where(d.col("human") == 1, a.human_weight, 1.0), dtype=torch.float32)
+    if a.aux:
+        # shares in steps of 10%, 255 where unknown; runs scaled, NaN where unknown
+        own = np.stack([d.aux[k] for k in OWN], 2)  # (N, 4, 3, C)
+        AO = torch.tensor(np.where(np.isnan(own), 255, np.clip(np.rint(own / 10), 0, 10))
+                          .astype(np.uint8))
+        AR = torch.tensor(np.stack([d.aux[k] / scale for k, scale in RUNS], 1))  # (N, 2, C)
+        CORPS = [n.removesuffix(".shares") for n in d.player_names if n.endswith(".shares")]
+        assert len(CORPS) == ncorps
+        # the share now, in steps, and each company's revenue now (a feature in hundreds)
+        NOW = torch.tensor(np.clip(np.rint(np.stack([d.player(f"{c}.shares") for c in CORPS],
+                                                    -1) * 10), 0, STEPS - 1).astype(np.int64))
+        REV = torch.tensor(np.stack([d.game[:, d.game_names.index(f"{c}.revenue")]
+                                     for c in CORPS], -1), dtype=torch.float32)
 
     ch = None
     if a.choices:
@@ -308,6 +372,51 @@ def main():
             return per.mean()
         return (per * w).sum() / w.sum()
 
+    def aux_parts(idx):
+        """The aux losses at rows `idx`: the shares' cross-entropy and the runs' Gaussian
+        negative log likelihood, each a mean over what is known; and for the report, how
+        often the likeliest end share is right, how often the share now is, how far the
+        expected runs are off, and how often a run falls within one spread of its mean."""
+        x = torch.tensor((inputs(d.subset(idx.numpy())) - mean) / std, dtype=torch.float32)
+        _, h = model(G[idx], x, P[idx], M[idx], hidden=True)
+        own, runs = model.foresee(h, M[idx], NOW[idx], REV[idx])
+        t = AO[idx].long()
+        known = (t != 255) & M[idx][:, :, None, None]
+        ce = nn.functional.cross_entropy(own.permute(0, 4, 1, 2, 3), t.clamp(max=STEPS - 1),
+                                         reduction="none")
+        own_loss = (ce * known).sum() / known.sum().clamp(min=1)
+        y = AR[idx]
+        ok = ~torch.isnan(y)
+        mu, logvar = runs[..., 0], runs[..., 1].clamp(-8, 8)
+        nll = 0.5 * (logvar + (torch.nan_to_num(y) - mu) ** 2 / logvar.exp())
+        run_loss = (nll * ok).sum() / ok.sum().clamp(min=1)
+        with torch.no_grad():
+            p = own.softmax(-1)
+            end = known[:, :, 2]
+            hit = ((p[:, :, 2].argmax(-1) == t[:, :, 2]) & end).sum() / end.sum().clamp(min=1)
+            off = ((NOW[idx] == t[:, :, 2]) & end).sum() / end.sum().clamp(min=1)
+            err = ((mu - torch.nan_to_num(y)).abs() * ok).sum((0, 2)) / ok.sum((0, 2)).clamp(min=1)
+            inside = (((mu - torch.nan_to_num(y)).abs() < (0.5 * logvar).exp()) & ok).sum() \
+                / ok.sum().clamp(min=1)
+        return own_loss, run_loss, (hit.item(), off.item(), err[0].item() * RUNS[0][1],
+                                    err[1].item() * RUNS[1][1], inside.item())
+
+    def aux_report(r):
+        idx = np.flatnonzero(r)
+        idx = idx[~torch.isnan(AR[torch.tensor(idx)]).any((1, 2)).numpy()]
+        if len(idx) == 0:
+            return ""
+        tot = np.zeros(7)
+        with torch.no_grad():
+            for k in range(0, len(idx), 16384):
+                part = torch.tensor(idx[k:k + 16384])
+                o, ru, extra = aux_parts(part)
+                tot += np.array([o.item(), ru.item(), *extra]) * len(part)
+        o, ru, hit, same, e1, e2, inside = tot / len(idx)
+        return (f"; aux: shares {o:.3f}, runs {ru:.3f}, end share right {100 * hit:.1f}% "
+                f"(as now {100 * same:.1f}%), next run off {e1:.0f}, runs to the end off "
+                f"{e2:.0f}, within a spread {100 * inside:.0f}%")
+
     def scores(idx):
         with torch.no_grad():
             return np.concatenate([run(torch.tensor(idx[k:k + 65536])).numpy()
@@ -360,6 +469,9 @@ def main():
         for step, k in enumerate(range(0, len(order), a.batch)):
             idx = torch.tensor(order[k:k + a.batch])
             loss = outcome = loss_of(idx, W[idx])
+            if a.aux:
+                own_loss, run_loss, _ = aux_parts(idx)
+                loss = loss + a.aux * (own_loss + run_loss)
             if cw:
                 part = corder[step * cbatch:(step + 1) * cbatch]
                 if len(part):
@@ -377,6 +489,8 @@ def main():
         for label, r in [("human", test_h), ("self-play", test_s)]:
             held, f, _ = report(r)
             msg += f"; {label} loss {held:.4f}, foresight {100 * f:.1f}%"
+            if a.aux:
+                msg += aux_report(r)
         print(msg + choice_line(), flush=True)
     model.load_state_dict(best[2])
     if len(best) > 3:

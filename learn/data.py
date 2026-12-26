@@ -19,6 +19,10 @@ class Data:
     player_names: list
     local: np.ndarray  # (N,) each game's number within its own file
     meta_names: list
+    # what came later, by name (positions.rs): own_next, own_next2 and own_end (N, 4, C),
+    # each player's percent of each company, the decider first; run_next and run_total
+    # (N, C). NaN in the rows of files written before them.
+    aux: dict = None
 
     def col(self, name):
         return self.meta[:, self.meta_names.index(name)]
@@ -28,7 +32,7 @@ class Data:
         trained before later features were added reads."""
         return Data(self.meta, self.game[:, :ngame], self.players[:, :, :nplayer], self.worth,
                     self.game_names[:ngame], self.player_names[:nplayer], self.local,
-                    self.meta_names)
+                    self.meta_names, self.aux)
 
     def player(self, name):
         return self.players[:, :, self.player_names.index(name)]
@@ -54,7 +58,8 @@ class Data:
 
     def subset(self, rows):
         return Data(self.meta[rows], self.game[rows], self.players[rows], self.worth[rows],
-                    self.game_names, self.player_names, self.local[rows], self.meta_names)
+                    self.game_names, self.player_names, self.local[rows], self.meta_names,
+                    {k: v[rows] for k, v in (self.aux or {}).items()})
 
 
 def keep(local, fraction):
@@ -82,15 +87,20 @@ def load(*prefixes):
         raw = np.memmap(prefix + ".f32", dtype="<f4", mode="r").reshape(-1, width)
         if fraction:
             raw = raw[np.flatnonzero(keep(raw[:, 0].astype(np.int64), float(fraction)))]
-        raws.append((raw, (head["meta"].split(), head["game"].split(), head["player"].split())))
+        aux = [(k, int(w)) for k, _, w in (x.partition(":") for x in head.get("aux", "").split())]
+        raws.append((raw, (head["meta"].split(), head["game"].split(), head["player"].split()),
+                     aux))
     meta_names, game_names, player_names = raws[0][1]
+    # the blocks any file has; files from before them still load beside newer ones
+    common = list(dict.fromkeys(a for r in raws for a in r[2]))
     nm, ng, np_ = len(meta_names), len(game_names), len(player_names)
-    rows = sum(len(r) for r, _ in raws)
+    rows = sum(len(r[0]) for r in raws)
     d = Data(np.empty((rows, nm), np.float32), np.empty((rows, ng), np.float32),
              np.empty((rows, 4, np_), np.float32), np.empty((rows, 4), np.float32),
-             game_names, player_names, np.empty(rows, np.int64), meta_names)
+             game_names, player_names, np.empty(rows, np.int64), meta_names,
+             {k: np.full((rows, w), np.nan, np.float32) for k, w in common})
     at, offset = 0, 0
-    for raw, names in raws:
+    for raw, names, aux in raws:
         assert names == raws[0][1], "data files with different columns"
         end = at + len(raw)
         d.meta[at:end] = raw[:, :nm]
@@ -100,8 +110,17 @@ def load(*prefixes):
         offset += games
         d.game[at:end] = raw[:, nm:nm + ng]
         d.players[at:end] = raw[:, nm + ng:nm + ng + 4 * np_].reshape(-1, 4, np_)
-        d.worth[at:end] = raw[:, nm + ng + 4 * np_:]
+        base = nm + ng + 4 * np_
+        d.worth[at:end] = raw[:, base:base + 4]
+        place = base + 4
+        for k, w in aux:
+            d.aux[k][at:end] = raw[:, place:place + w]
+            place += w
+        assert place == raw.shape[1], "columns past the final worth not named on the aux line"
         at = end
+    for k in list(d.aux):
+        if k.startswith("own_"):
+            d.aux[k] = d.aux[k].reshape(rows, 4, -1)
     return d
 
 
