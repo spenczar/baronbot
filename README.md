@@ -48,7 +48,8 @@ play:
 It makes your account and the bots' (Bot1, Bot2...), since the local site sends no sign-up
 emails, then creates the game with auto-routing on, starts it and prints its address; log
 in there as NAME. `--players 4` seats three bots, `--seed N` picks the deal and `--bot` the
-bot, as `fairtest` names them. `bridge play GAME` takes up the bot seats of a game already
+bot, as `fairtest` names them. Each bot move takes at least two seconds, so you can follow
+the bots; `--pause SECONDS` changes that. `bridge play GAME` takes up the bot seats of a game already
 started, and `bridge new --players 3` seats only bots. Bots run their trains with the
 site's own auto-router. If the site and the simulator disagree about a move, the bridge
 stops and says where.

@@ -8,7 +8,8 @@
 //! already started, by default the players named Bot and a number. Other options: --bot SPEC
 //! (default `base`, as fairtest takes it), --server URL (default http://localhost:9292),
 //! --container NAME (the site's web container, default 18xx-local-rack-1), --save FILE (the
-//! game's JSON once it ends).
+//! game's JSON once it ends), --pause SECONDS (the least time a bot move takes, so a person
+//! can follow the bots' moves one by one; default 2, or 0 when every seat is a bot).
 //!
 //! Each bot move is chosen on the simulator's replay of the site's game, then posted as
 //! that bot's action. Runs come from the engine's own auto-router, as the UI's Auto button
@@ -18,7 +19,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bot::player::{Player, choose, decider, decision_rng};
 use bot::table::actor;
@@ -255,6 +256,8 @@ struct Bridge {
     game: i64,
     bot: Player,
     save: Option<String>,
+    /// the least time from seeing a position to posting the bot's move there
+    pause: Duration,
     /// the setup the site drew, which the game's actions do not show at first
     setup: Option<String>,
 }
@@ -419,6 +422,7 @@ impl Bridge {
                 .get("settings")
                 .and_then(|x| x.get("seed"))
                 .map_or(0, Json::int) as u64;
+            let thinking = Instant::now();
             let mut rng = decision_rng(seed, live.moves.len(), self.bot.salt);
             let m = choose(s, &legal, &self.bot, &mut rng);
             let (action, text_move) = if m.kind() == Kind::Run {
@@ -429,6 +433,7 @@ impl Bridge {
                 })?;
                 (a, m.to_string())
             };
+            std::thread::sleep(self.pause.saturating_sub(thinking.elapsed()));
             println!("{} {who}: {text_move}", s.label());
             match self.post_action(&d, &action, &token) {
                 Ok(()) => posted = Some((live.moves.len(), text_move, actions(&d).len())),
@@ -580,6 +585,7 @@ fn main() {
     let mut server = "http://localhost:9292".to_string();
     let mut container = "18xx-local-rack-1".to_string();
     let mut save = None;
+    let mut pause = None;
     while let Some(a) = args.next() {
         let mut value = || {
             args.next()
@@ -595,6 +601,15 @@ fn main() {
             "--server" => server = value(),
             "--container" => container = value(),
             "--save" => save = Some(value()),
+            "--pause" => {
+                pause = Some(
+                    value()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|x| x.is_finite() && *x >= 0.0)
+                        .unwrap_or_else(|| fail("bad --pause")),
+                )
+            }
             _ if a.starts_with("--") => fail(&format!("unknown option {a}")),
             _ if command == "play" && game.is_none() => {
                 game = Some(a.parse().unwrap_or_else(|_| fail("bad game id")))
@@ -608,12 +623,16 @@ fn main() {
     let site = Site::parse(&server).unwrap_or_else(|e| fail(&e));
     let bot = Player::parse(&spec).unwrap_or_else(|e| fail(&e));
     let helper = Helper::start(&container).unwrap_or_else(|e| fail(&e));
+    // a game of bots alone has no one to follow it
+    let alone = command == "new" && you.is_none();
+    let pause = pause.unwrap_or(if alone { 0.0 } else { 2.0 });
     let mut b = Bridge {
         site,
         helper,
         game: game.unwrap_or(0),
         bot,
         save,
+        pause: Duration::from_secs_f64(pause),
         setup: None,
     };
     let result = match command.as_str() {
