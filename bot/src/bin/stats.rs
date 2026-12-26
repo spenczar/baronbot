@@ -69,6 +69,17 @@ struct Game {
     /// the seat that acts first in the first stock round, and each seat's cash then
     sr1_first: Option<usize>,
     sr1_cash: [f64; MAX_PLAYERS],
+    /// floated companies on a gray space at each stock round's start, and in all; moves into
+    /// and out of gray between one stock round's start and the next; shares bought there
+    sr_gray: Vec<f64>,
+    gray_srs: usize,
+    into_gray: usize,
+    out_of_gray: usize,
+    gray_buys: usize,
+    /// at the end, the worth of shares in companies ever gray at a stock round's start: the
+    /// winner's, and the mean of the others'
+    gray_worth_winner: f64,
+    gray_worth_others: f64,
 }
 
 /// The finished games of a set.
@@ -95,6 +106,8 @@ fn study(g: &bot::starts::TraceGame) -> Game {
     };
     let mut label = String::new();
     let mut phase = s.phase as usize;
+    let mut gray = [false; NCORPS];
+    let mut ever_gray = [false; NCORPS];
     for text in &g.moves {
         let now = s.label();
         if now != label {
@@ -114,6 +127,17 @@ fn study(g: &bot::starts::TraceGame) -> Game {
                     .push((0..NCORPS).filter(|&c| s.corps[c].floated).count() as f64);
                 out.sr_bought.push(0.0);
                 out.sr_sold.push(0.0);
+                let now: [bool; NCORPS] =
+                    std::array::from_fn(|c| s.corps[c].floated && s.unlimited(c));
+                for c in 0..NCORPS {
+                    out.into_gray += (now[c] && !gray[c]) as usize;
+                    out.out_of_gray += (!now[c] && gray[c] && s.corps[c].floated) as usize;
+                    ever_gray[c] |= now[c];
+                }
+                gray = now;
+                let k = gray.iter().filter(|&&g| g).count();
+                out.gray_srs += k;
+                out.sr_gray.push(k as f64);
             } else if s.round == Round::Operating {
                 out.ors += 1;
                 out.revenue.push(0.0);
@@ -134,6 +158,9 @@ fn study(g: &bot::starts::TraceGame) -> Game {
         let stock = s.depot;
         let round = s.round;
         let split = m.kind() == Kind::Lay && BROWN_CITY_TILES.contains(&m.a());
+        if matches!(m.kind(), Kind::BuyIpo | Kind::BuyMarket) && s.unlimited(m.a() as usize) {
+            out.gray_buys += 1;
+        }
         let blocking =
             (m.kind() == Kind::Token || m.kind() == Kind::Lay) && round == Round::Operating;
         let watch = blocking.then(|| {
@@ -251,6 +278,16 @@ fn study(g: &bot::starts::TraceGame) -> Game {
             }
         }
         out.final_worth = worth.iter().map(|&w| w as f64).sum::<f64>() / n as f64;
+        let held = |p: usize| -> f64 {
+            (0..NCORPS)
+                .filter(|&c| ever_gray[c] && s.corps[c].has_price)
+                .map(|c| s.num_shares(p, c) as f64 * s.price(c) as f64)
+                .sum()
+        };
+        let winner = (0..n).find(|&p| worth[p] == best).unwrap();
+        out.gray_worth_winner = held(winner);
+        out.gray_worth_others =
+            (0..n).filter(|&p| p != winner).map(held).sum::<f64>() / (n - 1) as f64;
     }
     out
 }
@@ -460,6 +497,36 @@ fn main() {
         &each(&|g| num(mean(fin(g).iter().map(|x| x.plan_blocks as f64)).0)),
     );
 
+    t.head("Gray market (finished games)");
+    t.row(
+        "games with a company in gray",
+        &each(&|g| pct(mean(fin(g).iter().map(|x| (x.gray_srs > 0) as u8 as f64)).0)),
+    );
+    t.row(
+        "company-SRs in gray per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.gray_srs as f64)).0)),
+    );
+    t.row(
+        "moves into gray per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.into_gray as f64)).0)),
+    );
+    t.row(
+        "moves out of gray per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.out_of_gray as f64)).0)),
+    );
+    t.row(
+        "shares bought in gray per game",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.gray_buys as f64)).0)),
+    );
+    t.row(
+        "winner's worth in once-gray cos",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.gray_worth_winner)).0)),
+    );
+    t.row(
+        "others' worth in once-gray cos",
+        &each(&|g| num(mean(fin(g).iter().map(|x| x.gray_worth_others)).0)),
+    );
+
     t.head("Pars");
     t.row(
         "companies parred per game",
@@ -579,6 +646,7 @@ fn main() {
     by_round("Shares per player at SR start", &|x| &x.sr_shares);
     by_round("Cash per player at SR start", &|x| &x.sr_cash);
     by_round("Companies floated at SR start", &|x| &x.sr_floated);
+    by_round("Companies in gray at SR start", &|x| &x.sr_gray);
     by_round("Shares bought in each SR", &|x| &x.sr_bought);
     by_round("Shares sold in each SR", &|x| &x.sr_sold);
 
