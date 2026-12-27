@@ -135,6 +135,51 @@ pub struct Results {
     pub games: Vec<Game>,
 }
 
+/// A game as a line of a journal (`run_from`): its number, how it ended, its moves, its
+/// fingerprint and each player's worth.
+pub fn journal_line(g: usize, game: &Game, n: usize) -> String {
+    let end = match game.end {
+        End::Max => "max",
+        End::Bankrupt => "bankrupt",
+        End::LastSet => "last",
+        End::Stuck => "stuck",
+        End::TooLong => "long",
+    };
+    let mut o = format!("{g} {end} {} {:x}", game.moves, game.fingerprint);
+    for w in &game.worth[..n] {
+        let _ = write!(o, " {w}");
+    }
+    o.push('\n');
+    o
+}
+
+/// The game a journal line holds, or None if the line is not one.
+pub fn parse_journal_line(line: &str, n: usize) -> Option<(usize, Game)> {
+    let f: Vec<&str> = line.split_whitespace().collect();
+    if f.len() != 4 + n {
+        return None;
+    }
+    let end = match f[1] {
+        "max" => End::Max,
+        "bankrupt" => End::Bankrupt,
+        "last" => End::LastSet,
+        "stuck" => End::Stuck,
+        "long" => End::TooLong,
+        _ => return None,
+    };
+    let mut worth = [0; MAX_PLAYERS];
+    for (w, x) in worth.iter_mut().zip(&f[4..]) {
+        *w = x.parse().ok()?;
+    }
+    let game = Game {
+        worth,
+        end,
+        moves: f[2].parse().ok()?,
+        fingerprint: u64::from_str_radix(f[3], 16).ok()?,
+    };
+    Some((f[0].parse().ok()?, game))
+}
+
 /// Who plays game `seat` of deal `deal`: A in that seat, and the field in the others, from
 /// entry `deal` on and round, so that every game of a deal meets the same opponents in the
 /// same order around the table, and a field of F bots meets each run of F - 1 in turn.
@@ -157,12 +202,29 @@ pub fn deal_seed(seed: u64, deal: usize) -> u64 {
 }
 
 pub fn run(t: &Test) -> Results {
+    run_from(t, Vec::new(), &|_, _| {})
+}
+
+/// `run`, with some games already played (`done`, numbered as in `Results`), and `record`
+/// told of each game as it finishes. A game depends only on its deal, seat and the bots, so
+/// a test that stopped part way can be taken up again from the games it recorded, and ends
+/// as it would have.
+pub fn run_from(
+    t: &Test,
+    done: Vec<(usize, Game)>,
+    record: &(dyn Fn(usize, &Game) + Sync),
+) -> Results {
     let n = t.starts[0].state.n();
     assert!(
         t.starts.iter().all(|s| s.state.n() == n),
         "every start must have the same number of players"
     );
     let total = t.deals * n;
+    let mut have = vec![false; total];
+    let done: Vec<(usize, Game)> = done.into_iter().filter(|&(g, _)| g < total).collect();
+    for &(g, _) in &done {
+        have[g] = true;
+    }
     let next = AtomicUsize::new(0);
     let mut found: Vec<(usize, Game)> = std::thread::scope(|sc| {
         let hands: Vec<_> = (0..t.threads.max(1))
@@ -174,6 +236,9 @@ pub fn run(t: &Test) -> Results {
                         if g >= total {
                             break mine;
                         }
+                        if have[g] {
+                            continue;
+                        }
                         let (deal, seat) = (g / n, g % n);
                         let start = &t.starts[deal % t.starts.len()].state;
                         let game = play(
@@ -182,6 +247,7 @@ pub fn run(t: &Test) -> Results {
                             deal_seed(t.seed, deal),
                             t.max_moves,
                         );
+                        record(g, &game);
                         mine.push((g, game));
                     }
                 })
@@ -189,7 +255,10 @@ pub fn run(t: &Test) -> Results {
             .collect();
         hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
+    found.extend(done);
     found.sort_by_key(|(g, _)| *g);
+    found.dedup_by_key(|(g, _)| *g);
+    assert_eq!(found.len(), total, "every game once");
     Results {
         n,
         games: found.into_iter().map(|(_, g)| g).collect(),

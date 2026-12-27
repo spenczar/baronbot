@@ -1,6 +1,9 @@
 //! Checks of the fair test itself (docs/02-fair-test.md, "Done when").
 
-use bot::fair::{Results, Summary, Test, fresh_starts, report, run, seats, summarize};
+use bot::fair::{
+    Results, Summary, Test, fresh_starts, journal_line, parse_journal_line, report, run, run_from,
+    seats, summarize,
+};
 use bot::player::Player;
 
 fn test(
@@ -56,6 +59,44 @@ fn the_report_does_not_depend_on_threads() {
     let one = test(&random(0), &random(1), 3, 60, 7, 1).2;
     let many = test(&random(0), &random(1), 3, 60, 7, 6).2;
     assert_eq!(one, many);
+}
+
+/// A test taken up from the journal of one that stopped part way ends as if it had not
+/// stopped, and records only the games it plays.
+#[test]
+fn a_test_taken_up_from_its_journal_ends_the_same() {
+    let (a, b) = (random(0), random(1));
+    let starts = fresh_starts(3);
+    let t = Test {
+        a: &a,
+        field: std::slice::from_ref(&b),
+        starts: &starts,
+        source: "fresh setups",
+        deals: 40,
+        seed: 5,
+        threads: 4,
+        max_moves: 3000,
+    };
+    let whole = report(&t, &summarize(&run(&t)), "");
+    let lines = std::sync::Mutex::new(Vec::new());
+    let first = Test { deals: 25, ..t };
+    run_from(&first, Vec::new(), &|g, game| {
+        lines.lock().unwrap().push(journal_line(g, game, 3))
+    });
+    let lines = lines.into_inner().unwrap();
+    assert_eq!(lines.len(), 75);
+    // every other game, as if the test stopped with some games of a deal played
+    let done: Vec<_> = lines
+        .iter()
+        .step_by(2)
+        .map(|l| parse_journal_line(l, 3).unwrap())
+        .collect();
+    let played = std::sync::atomic::AtomicUsize::new(0);
+    let r = run_from(&t, done.clone(), &|_, _| {
+        played.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
+    assert_eq!(played.into_inner(), 120 - done.len());
+    assert_eq!(report(&t, &summarize(&r), ""), whole);
 }
 
 /// Two players of equal strength, made different only by their salt. Across seeds, their
