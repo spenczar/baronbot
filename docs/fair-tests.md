@@ -896,6 +896,7 @@ of `ahead_rounds` rounds.
 | ahead_rounds=1 | 39.5% ± 1.0 | 33.3% | 761, 22, 1,419 |
 | the same, seed 2 | 41.2% ± 1.0 | 33.3% | 791, 10, 1,401 |
 | the same, four players | 37.9% ± 0.9 | 25.0% | 1,235, 36, 1,665 |
+| ahead_rounds=1, reply_beam=8 | 53.4% ± 1.0 | 33.3% | 695, 45, 1,462 |
 | ahead_rounds=2 | 27.7% ± 0.9 | 33.3% | 777, 10, 1,415 |
 | ahead=2, forks=4 | 35.3% ± 1.0 | 33.3% | |
 | ahead=2, forks=4, reply_beam=8 | 35.4% ± 1.0 | 33.3% | |
@@ -915,7 +916,8 @@ beside another, against about 25 for base.
 
 The replies at beam 1 play other companies' track poorly (at one position of game 7 a
 reply ran a company for 60 where beam 8 found 240), and at beam 8 two turns of look-ahead
-won two points more.
+won two points more, and the round won fourteen more: 53.4%, the largest margin yet. It
+costs again: that test took 2 hours 44 minutes beside another.
 
 Forks lost to the one future, with and without the better replies. Against copies of base
 the one future is nearly exact: the replies are base's own choices, so spreading the chance
@@ -936,3 +938,46 @@ less); with the plans moving each player's predicted share before the rivals rul
 0.05, 0.1 and 0.2, 33.7%, 32.0% and 30.7%. A company counting its president's cash before
 buying a train from a sister company (`own_trades`): 33.0% ± 0.5, and base against a field
 of it 34.2% ± 0.5.
+
+## Forks, better replies and the chance to win, together
+
+Forks, beam-8 replies and the chance to win had each been tried alone, and two of them lost.
+Parts of a bot lean on each other, so the three were tried in every combination on base,
+against a field of five bots that look-ahead cannot foresee exactly: base with c52, with
+c45 and with c24, base with c52 at noise 0.05, and the hand-made bot with plans 1 (`--b
+X:Y:Z`, docs/02-fair-test.md, "Fields"). Every combination played the same 734 deals, so
+`learn/factorial.py` measures each effect deal by deal (`data/bin8/factorial1.sh`).
+
+| forks | replies' beam | score | win against the field |
+|---|---|---|---|
+| 1 | 1 | share less rivals | 47.5% ± 1.1 |
+| 4 | 1 | share less rivals | 49.4% ± 1.0 |
+| 1 | 8 | share less rivals | 52.0% ± 1.1 |
+| 4 | 8 | share less rivals | 55.4% ± 1.1 |
+| 1 | 1 | chance to win, 9.1 | 53.3% ± 1.1 |
+| 4 | 1 | chance to win, 9.1 | 59.6% ± 1.0 |
+| 1 | 8 | chance to win, 9.1 | 63.4% ± 1.0 |
+| 4 | 8 | chance to win, 9.1 | 68.5% ± 1.0 |
+
+On average over the other two, forks gained 4.2 points (± 0.7), the better replies 7.4 and
+the chance to win 10.1. The chance to win gained 1.5 more with forks and 2.1 more with the
+better replies; nothing else interacted. Each alone was worth far less: the chance to win
+5.8 points, forks 1.9. Against copies of itself the one future is exact, so neither forks
+nor a score that weighs futures had anything to do; against a field they do.
+
+The chance to win lost at two turns of look-ahead (13.8%) because a stock turn's futures
+ended inside the stock round. At the end of the round they end where an operating round
+starts, which the model judges well. It also hands a stock turn's futures to the model in
+place of the hand-made parts, so its sharpness was varied on the first combination: at 1,
+the model's share alone, 47.9% (+0.4 ± 1.4, nothing); at 4, 55.3% (+7.8); at 9.1, 53.3%;
+at 16, 52.1%. The gain is the score's shape, not the model, and it is best gentler than the
+9.1 that fits who wins. With forks and beam-8 replies, 4 won 68.7% ± 1.0, the same as 9.1
+(+0.3 ± 1.2 by deal).
+
+Those bots end many more games by bankruptcy, 243 to 301 of 2,202 against 59 for base, and
+in all but a handful it is a rival who goes bankrupt. Most of those games A wins.
+
+It costs: a test of the best took six and a half hours beside another, against 45 minutes
+for base. Five tests crashed with malloc aborts under the load, in different places in safe
+code, one after five and a half hours, so tests now keep a journal (`fairtest --journal`)
+and are taken up where they stopped.
