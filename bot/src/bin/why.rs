@@ -3,7 +3,9 @@
 //!     cargo run --release -p bot --bin why -- traces/human.txt.gz 273544 40 base
 //! Options after the bot: --top N lines (default 12); --outlook shows, after each line, the
 //! company-by-company outlook its last position was scored on; --plans shows each company's
-//! track plans at the position (docs/05-track-plans.md) and stops there.
+//! track plans at the position (docs/05-track-plans.md) and stops there; --seed S searches
+//! as a game with that seed would (the seed line of a trace from the site), so it replays
+//! the bridge's choice.
 
 use std::path::Path;
 
@@ -21,7 +23,7 @@ fn fail(msg: &str) -> ! {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 4 {
-        fail("usage: why TRACE GAME POSITION BOT [--top N] [--outlook]");
+        fail("usage: why TRACE GAME POSITION BOT [--top N] [--outlook] [--plans] [--seed S]");
     }
     let (file, game, at) = (&args[0], &args[1], &args[2]);
     let at: usize = at.parse().unwrap_or_else(|_| fail("bad position"));
@@ -29,6 +31,7 @@ fn main() {
     let mut top = 12;
     let mut show_outlook = false;
     let mut show_plans = false;
+    let mut seed = 0;
     let mut rest = args[4..].iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
@@ -37,6 +40,12 @@ fn main() {
                     .next()
                     .and_then(|x| x.parse().ok())
                     .unwrap_or_else(|| fail("--top needs a number"))
+            }
+            "--seed" => {
+                seed = rest
+                    .next()
+                    .and_then(|x| x.parse().ok())
+                    .unwrap_or_else(|| fail("--seed needs a number"))
             }
             "--outlook" => show_outlook = true,
             "--plans" => show_plans = true,
@@ -81,8 +90,8 @@ fn main() {
         }
         return;
     }
-    // seed 0, as a deal would give its first game
-    let mut rng = decision_rng(0, at, player.salt);
+    // seed 0 unless given, as a deal would give its first game
+    let mut rng = decision_rng(seed, at, player.salt);
     let lines = search(&s, bot, &mut rng);
     println!("{} complete turns scored; best first", lines.len());
     let lines = if bot.ahead > 0 || bot.ahead_rounds > 0 {
