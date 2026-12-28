@@ -126,8 +126,9 @@ and `whatif` open them directly. To add them to the human-game traces, see
 4. **Look-ahead** for shares, trains and dividends beyond the current turn, on the learned
    evaluation. Spec: `docs/04-look-ahead.md`. The default bot plays each of its best turns
    out to the end of the round, which won 39.5% and 41.2% against it without, and 37.9%
-   with four players. Forks, playing out the different choices a rival might make, lose
-   against copies of the bot, which it foresees exactly; they await opponents it cannot.
+   with four players. Forks (playing out the different choices a rival might make),
+   replies at beam 8 and scoring each future by the chance to win lost or barely won
+   alone and won together: 55.9% against copies of that bot, and the default has them.
 5. **Track plans** that span several turns.
 
 A league for tuning the bot's settings against a population rather than one opponent is

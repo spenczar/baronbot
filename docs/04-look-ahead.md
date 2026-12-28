@@ -22,7 +22,10 @@ own turn and misjudges positions a few turns on. On base with c52, which judges 
 operating rounds with a model, look-ahead to the end of the round won 39.5% and 41.2%, and
 37.9% with four players, and `base` has `ahead_rounds 1` (`docs/fair-tests.md`, "Look-ahead
 to the end of the round"). It costs about twice base's time, over the ten minutes asked
-below; stage 2 can spend it better.
+below; stage 2 can spend it better. Then forks, beam-8 replies and the chance to win, each
+weak alone, won together: 55.9% against copies of that base and 54.0% against a field of
+its variants, and `base` has them (`docs/fair-tests.md`, "Forks, better replies and the
+chance to win, together", and "The champion confirmed").
 
 ## Done when
 

@@ -981,3 +981,20 @@ It costs: a test of the best took six and a half hours beside another, against 4
 for base. Five tests crashed with malloc aborts under the load, in different places in safe
 code, one after five and a half hours, so tests now keep a journal (`fairtest --journal`)
 and are taken up where they stopped.
+
+## The champion confirmed
+
+The best of those, base with forks 4, beam-8 replies and the chance to win at 4, against
+copies of base, and against a field of its variants it cannot foresee exactly: base, base
+at noise 0.05, base with the chance to win alone (one future, beam-1 replies), and the
+refit weights with c45 and look-ahead to the end of the round (`data/v2/confirm`).
+
+| against | win | even | games ending at 450, by bankruptcy, in the last set |
+|---|---|---|---|
+| copies of base | 55.9% ± 1.0 | 33.3% | 375, 255, 1,572 |
+| the field of base's variants | 54.0% ± 1.0 | 33.3% | 325, 425, 1,452 |
+
+So `base` has `forks 4`, `reply_beam 8` and `risk 4`. Seed 2 and four players are still
+to come, behind the test of everything at once. Both tests took nine hours side by side,
+and both ran on the program from before the track plans' cache was fixed (69d45e1; the
+reports' first line names the commit checked out when they ended, not the program's).

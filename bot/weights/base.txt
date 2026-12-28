@@ -27,6 +27,14 @@
 # won 39.5% and 41.2% against base without it, and 37.9% with four players (even 25.0%)
 # ("Look-ahead to the end of the round"). base,ahead_rounds=0 is the bot before it, which
 # plays several times faster.
+#
+# Its look-ahead then forks at other players' turns into the choices people make at least
+# 15% of the time, up to four futures a line, plays the replies at beam 8, and scores each
+# future by the chance to win at sharpness 4, averaged over the futures. Weak alone, they
+# won together: 68.7% against a field of older bots, where base won 47.5% ("Forks, better
+# replies and the chance to win, together"), then 55.9% against copies of base and 54.0%
+# against a field of its variants ("The champion confirmed").
+# base,forks=1,reply_beam=1,risk=0 is the bot before them.
 worth 1
 income 1
 price 0.5
@@ -39,3 +47,6 @@ train_rate 6
 model c52
 model_rounds 2
 ahead_rounds 1
+forks 4
+reply_beam 8
+risk 4
