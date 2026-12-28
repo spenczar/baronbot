@@ -23,7 +23,6 @@
 use std::path::Path;
 
 use bot::eval::{root, settled};
-use bot::net;
 use bot::player::{Brain, Player, choose, decider, decision_rng, playable};
 use bot::rng::{Rng, mix};
 use bot::search::{Bot, MAX_DEPTH, search, turn_key};
@@ -55,7 +54,7 @@ fn chances(s: &State, at: &State, bot: &Bot, sharpness: f64) -> [f64; MAX_PLAYER
         }
         return out;
     }
-    let shares = net::get(bot.weights.model).shares(&s, &root(at, &bot.weights));
+    let shares = bot::eval::model_shares(&s, &bot.weights, &root(at, &bot.weights));
     let total: f64 = shares[..n].iter().map(|x| x.powf(sharpness)).sum();
     for (p, x) in out.iter_mut().enumerate().take(n) {
         *x = shares[p].powf(sharpness) / total;

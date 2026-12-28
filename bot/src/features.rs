@@ -128,11 +128,12 @@ fn shares_on_sale(s: &State, open: impl Fn(usize) -> bool, out: &mut Vec<u32>) {
 }
 
 /// Every part on, so all of them are worked out, but rivals, which is no player's own, and
-/// plans, which no model takes yet (docs/05-track-plans.md, "Features for the learned model").
+/// plans and gray, which no model takes yet (docs/05-track-plans.md, "Features for the
+/// learned model").
 fn all_parts() -> Weights {
     let mut w = Weights::parse("").unwrap_or_else(|e| panic!("{e}"));
     for (i, x) in w.parts.iter_mut().enumerate() {
-        *x = if PARTS[i] == "rivals" || PARTS[i] == "plans" {
+        *x = if ["rivals", "plans", "gray"].contains(&PARTS[i]) {
             0.0
         } else {
             1.0

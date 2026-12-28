@@ -18,7 +18,7 @@ use crate::plans::{self, Plans};
 use crate::rng::mix;
 
 /// The parts of the evaluation, in the order they are built.
-pub const PARTS: [&str; 8] = [
+pub const PARTS: [&str; 9] = [
     "worth",
     "income",
     "train_life",
@@ -26,6 +26,7 @@ pub const PARTS: [&str; 8] = [
     "growth",
     "frontier",
     "plans",
+    "gray",
     "rivals",
 ];
 pub const WORTH: usize = 0;
@@ -35,8 +36,12 @@ pub const PRICE: usize = 3;
 pub const GROWTH: usize = 4;
 pub const FRONTIER: usize = 5;
 pub const PLANS: usize = 6;
+/// What a company in the gray area offers its holders: shares off the certificate limit and
+/// past 60% (rules 3.3), so a player can buy as many of its cheap shares as there are, which
+/// pays when they are worth more than their price (`gray`).
+pub const GRAY: usize = 7;
 /// last, since a player's own score is the parts before it
-pub const RIVALS: usize = 7;
+pub const RIVALS: usize = 8;
 pub const NPARTS: usize = PARTS.len();
 /// A score's slots: the parts, then a learned model's (`Weights::model`).
 pub const SCORE_NAMES: [&str; NPARTS + 1] = [
@@ -47,13 +52,14 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
     "growth",
     "frontier",
     "plans",
+    "gray",
     "rivals",
     "model",
 ];
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 9] = [
+pub const SETTINGS: [&str; 10] = [
     "pay_rate",
     "train_rate",
     "cash_rate",
@@ -63,6 +69,7 @@ pub const SETTINGS: [&str; 9] = [
     "model_rounds",
     "model_plans",
     "own_trades",
+    "price_rust",
 ];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
@@ -94,7 +101,13 @@ pub const MODEL_PLANS: usize = 7;
 /// company without a train counts as unable on its own, and the bots passed their trains
 /// round their companies, each left a turn without one, where a president would pay
 const OWN_TRADES: usize = 8;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0, 0.0];
+/// Above 0, the price part's forecast (`future`) lets a company withhold in the operating
+/// round its last train rusts, as it must to buy another, instead of paying every round
+/// after its first train.
+const PRICE_RUST: usize = 9;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0, 0.0, 0.0];
+/// The most models a bot averages (`Weights::also`).
+pub const MAX_ALSO: usize = 2;
 
 /// A guess at what a company that has not yet run will earn per operating round, by phase.
 /// From the retired Ruby bot's NEW_COMPANY_REVENUE.
@@ -120,6 +133,9 @@ pub struct Weights {
     /// `net::load`; 0 for none. The parts and settings still value the privates in the
     /// auction and set the horizon.
     pub model: u8,
+    /// More models whose predicted shares are averaged with `model`'s (`model c52+c53+c54`):
+    /// models trained apart err apart. 0 for none.
+    pub also: [u8; MAX_ALSO],
 }
 
 impl Weights {
@@ -135,6 +151,7 @@ impl Weights {
             parts: [0.0; NPARTS],
             settings: DEFAULT_SETTINGS,
             model: 0,
+            also: [0; MAX_ALSO],
         };
         for line in text.lines() {
             let line = line.split('#').next().unwrap().trim();
@@ -149,15 +166,26 @@ impl Weights {
         Ok(w)
     }
 
-    /// `model NAME` loads `bot/models/NAME.txt`, or the file at a path.
+    /// `model NAME` loads `bot/models/NAME.txt`, or the file at a path; `model A+B+C`
+    /// averages several.
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
         if name == "model" {
-            let path = if value.contains('/') {
-                std::path::PathBuf::from(value)
-            } else {
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("models/{value}.txt"))
-            };
-            self.model = net::load(&path)?;
+            let names: Vec<&str> = value.split('+').collect();
+            if names.len() > 1 + MAX_ALSO {
+                return Err(format!("at most {} models: {value}", 1 + MAX_ALSO));
+            }
+            let mut ids = [0u8; 1 + MAX_ALSO];
+            for (id, name) in ids.iter_mut().zip(&names) {
+                let path = if name.contains('/') {
+                    std::path::PathBuf::from(name)
+                } else {
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join(format!("models/{name}.txt"))
+                };
+                *id = net::load(&path)?;
+            }
+            self.model = ids[0];
+            self.also.copy_from_slice(&ids[1..]);
             return Ok(());
         }
         let v: f64 = value
@@ -232,6 +260,8 @@ pub struct Root {
     /// bot that tunes its pace must not change what the model reads.
     pub model_horizon: f64,
     pub weights: [f32; NPARTS],
+    /// the same for each model in `Weights::also`
+    pub also_weights: [[f32; NPARTS]; MAX_ALSO],
     /// found only when the plans part is on
     pub plans: [Plans; NCORPS],
     /// a model judges this search (`model_rounds`)
@@ -245,6 +275,7 @@ impl Root {
             horizon,
             model_horizon: horizon,
             weights: [0.0; NPARTS],
+            also_weights: [[0.0; NPARTS]; MAX_ALSO],
             plans: [Plans::EMPTY; NCORPS],
             model: false,
         }
@@ -259,6 +290,13 @@ pub fn root(s: &State, w: &Weights) -> Root {
     } else {
         [0.0; NPARTS]
     };
+    let also_weights = w.also.map(|id| {
+        if id != 0 {
+            net::get(id).root_weights(s, model_horizon)
+        } else {
+            [0.0; NPARTS]
+        }
+    });
     let plans = if w.parts[PLANS] != 0.0 {
         plans::find_all(s, w.settings[PLAN_LAYS] as usize, horizon)
     } else {
@@ -275,9 +313,34 @@ pub fn root(s: &State, w: &Weights) -> Root {
         horizon,
         model_horizon,
         weights,
+        also_weights,
         plans,
         model,
     }
+}
+
+/// Each player's share of the final worth as the bot's models predict it: `Weights::model`'s,
+/// averaged with those in `also`.
+pub fn model_shares(s: &State, w: &Weights, root: &Root) -> [f64; MAX_PLAYERS] {
+    let mut out = net::get(w.model).shares(s, root);
+    let mut k = 1.0;
+    for (i, &id) in w.also.iter().enumerate() {
+        if id == 0 {
+            continue;
+        }
+        let r = Root {
+            weights: root.also_weights[i],
+            ..*root
+        };
+        for (a, b) in out.iter_mut().zip(net::get(id).shares(s, &r)) {
+            *a += b;
+        }
+        k += 1.0;
+    }
+    for a in &mut out {
+        *a /= k;
+    }
+    out
 }
 
 /// The rest of the game as a position pictures it: how many operating rounds are left, and
@@ -315,6 +378,16 @@ fn future(s: &State, w: &Weights, horizon: f64) -> Future {
         horizon
     };
     let mut trained: [bool; NCORPS] = std::array::from_fn(|c| s.corps[c].ntrains > 0);
+    // when each company's last train rusts, in operating rounds from now
+    let rate = w.settings[TRAIN_RATE];
+    let rusty = w.settings[PRICE_RUST] != 0.0;
+    let mut life: [f64; NCORPS] = std::array::from_fn(|c| {
+        let k = &s.corps[c];
+        k.trains[..k.ntrains as usize]
+            .iter()
+            .map(|&t| rusts_at(s, t as usize, rate))
+            .fold(0.0, f64::max)
+    });
     let mut t = *s;
     let mut current = s.round == Round::Operating;
     let mut set_left = if current {
@@ -338,11 +411,16 @@ fn future(s: &State, w: &Weights, horizon: f64) -> Future {
             if !k.floated || (current && done_this_round(s, c)) {
                 continue;
             }
-            if trained[c] {
+            if trained[c] && !(rusty && played as f64 >= life[c]) {
                 t.move_right(c);
             } else {
                 t.move_left(c);
                 trained[c] = true;
+                if rusty {
+                    // it buys the train on sale then, which runs from the round after
+                    let kind = on_sale_at(s, played as f64, rate);
+                    life[c] = rusts_at(s, kind, rate).max(played as f64 + 1.0);
+                }
             }
             if t.max_reached {
                 played += 1;
@@ -996,6 +1074,9 @@ fn standings(s: &State, w: &Weights, root: &Root) -> [[f64; NPARTS]; MAX_PLAYERS
         row[GROWTH] = (0..NCORPS).map(|c| shares[c] * o.growth[c]).sum();
         row[FRONTIER] = (0..NCORPS).map(|c| shares[c] * o.frontier[c]).sum();
         row[PLANS] = (0..NCORPS).map(|c| shares[c] * o.plans[c]).sum();
+        if w.parts[GRAY] != 0.0 {
+            row[GRAY] = gray(s, p, &f, &o);
+        }
     }
     if s.round == Round::Auction {
         for co in 0..NCOMPANIES {
@@ -1006,6 +1087,31 @@ fn standings(s: &State, w: &Weights, root: &Root) -> [[f64; NPARTS]; MAX_PLAYERS
                 v[p][INCOME] += bid_value(s, &o, co, top as f64);
             }
         }
+    }
+    v
+}
+
+/// What the gray area offers a player (`GRAY`): for each company there whose share is worth
+/// more than its price, its payouts to come and the price it is heading for, that gain on
+/// each share the player could buy only because the limits are off. Elsewhere they could
+/// hold at most 60% of a company, and only while under the certificate limit (rules 3.3).
+fn gray(s: &State, p: usize, f: &Future, o: &Outlook) -> f64 {
+    let room = s.cert_limit().saturating_sub(s.num_certs(p)) as f64;
+    let mut v = 0.0;
+    for c in 0..NCORPS {
+        let k = &s.corps[c];
+        if !k.floated || !k.has_price || !s.unlimited(c) {
+            continue;
+        }
+        let price = s.price(c) as f64;
+        let gain = o.per_share[c] + f.prices[c] - price;
+        if gain <= 0.0 || price <= 0.0 {
+            continue;
+        }
+        let can =
+            ((k.ipo + k.market) as f64).min((s.players[p].cash.max(0) as f64 / price).floor());
+        let usual = (6.0 - s.num_shares(p, c) as f64).max(0.0).min(room);
+        v += gain * (can - usual.min(can));
     }
     v
 }
@@ -1038,7 +1144,7 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
         return evaluate(&t, me, w, root);
     }
     if root.model {
-        let shares = net::get(w.model).shares(s, root);
+        let shares = model_shares(s, w, root);
         let mut out = Score::default();
         out.0[MODEL] = 1000.0 * (shares[me] - rivals(s.n(), me, w, |p| shares[p]));
         let k = w.settings[MODEL_PLANS];
@@ -1066,6 +1172,39 @@ pub fn evaluate(s: &State, me: usize, w: &Weights, root: &Root) -> Score {
     if w.parts[RIVALS] != 0.0 {
         out.0[RIVALS] = -w.parts[RIVALS] * rivals(s.n(), me, w, own);
     }
+    out
+}
+
+/// `me`'s chance to win at `s` as a score: each player's predicted share of the final worth
+/// raised to `sharpness`, against everyone's (`winprob`). Where a model judges, the shares
+/// are its; elsewhere they are the players' hand-made scores, rivals aside, over their sum.
+/// A turn's lines judged so weigh each rival by how near they are to winning, where the
+/// rivals part counts the best one and a fixed part of the rest.
+pub fn win_score(s: &State, me: usize, w: &Weights, root: &Root, sharpness: f64) -> Score {
+    if s.nsaved > 0
+        && let Some(t) = settled(s)
+    {
+        return win_score(&t, me, w, root, sharpness);
+    }
+    let n = s.n();
+    let shares: [f64; MAX_PLAYERS] = if root.model {
+        model_shares(s, w, root)
+    } else {
+        let st = standings(s, w, root);
+        std::array::from_fn(|p| {
+            if p < n {
+                (0..RIVALS)
+                    .map(|i| w.parts[i] * st[p][i])
+                    .sum::<f64>()
+                    .max(1.0)
+            } else {
+                0.0
+            }
+        })
+    };
+    let total: f64 = shares[..n].iter().map(|x| x.powf(sharpness)).sum();
+    let mut out = Score::default();
+    out.0[MODEL] = 1000.0 * shares[me].powf(sharpness) / total;
     out
 }
 
@@ -1136,6 +1275,99 @@ mod tests {
         );
         assert_eq!(a.model_horizon, b.model_horizon);
         assert_eq!(a.weights, b.weights);
+    }
+
+    /// A three-player game with company `c` floated at the market space priced `price` in
+    /// the given kind of space (3 for gray), with a 2 train and 1000 in its treasury.
+    fn floated_at(price: u16, kind: u8, c: usize) -> State {
+        let names: Vec<String> = ["A", "B", "C"].iter().map(|x| x.to_string()).collect();
+        let setup = sim::Setup::parse(&names, "major=PLM teleport=SAC").unwrap();
+        let mut s = State::new(&setup);
+        let (row, col) = (0..sim::data::MARKET.len())
+            .flat_map(|r| (0..sim::data::MARKET[r].len()).map(move |k| (r, k)))
+            .find(|&(r, k)| {
+                sim::data::MARKET[r][k] == price && sim::data::MARKET_TYPE[r][k] == kind
+            })
+            .unwrap();
+        s.par(c, row as u8, col as u8);
+        let k = &mut s.corps[c];
+        k.ipoed = true;
+        k.floated = true;
+        k.cash = 1000;
+        k.ipo = 8;
+        k.trains[0] = 0;
+        k.ntrains = 1;
+        s.round = Round::Stock;
+        s
+    }
+
+    /// Played forward at six trains a round, the depot sells the 4 that rusts the 2 in two
+    /// operating rounds; a company whose only train is a 2 then withholds to buy another
+    /// (rules 7.3.7.3), and its price falls back a step where it would have risen.
+    #[test]
+    fn a_company_withholds_when_its_last_train_rusts() {
+        let s = floated_at(100, 0, 1);
+        let plain = Weights::parse("worth 1\ntrain_rate 6").unwrap();
+        let mut rusty = plain;
+        rusty.set("price_rust", "1").unwrap();
+        let (a, b) = (future(&s, &plain, 4.0), future(&s, &rusty, 4.0));
+        assert!(
+            b.prices[1] < a.prices[1],
+            "{} against {}",
+            b.prices[1],
+            a.prices[1]
+        );
+        assert_eq!(
+            future(&s, &plain, 1.0).prices,
+            future(&s, &rusty, 1.0).prices
+        );
+    }
+
+    /// In the gray area a player may buy past 60% and the certificate limit (rules 3.3), so
+    /// the two shares of eight beyond the usual six count, at what each gains; elsewhere
+    /// nothing does.
+    #[test]
+    fn the_gray_area_counts_the_shares_past_the_limits() {
+        let w = Weights::parse("worth 1\ngray 1").unwrap();
+        let gray = floated_at(40, 3, 1);
+        assert!(gray.unlimited(1));
+        let v = standings(&gray, &w, &Root::bare(3.0));
+        assert!(v[0][GRAY] > 0.0, "{}", v[0][GRAY]);
+        let f = future(&gray, &w, 3.0);
+        let gain = f.prices[1] - 40.0;
+        assert!(
+            v[0][GRAY] >= 2.0 * gain,
+            "{} for a gain of {gain}",
+            v[0][GRAY]
+        );
+        let usual = floated_at(100, 0, 1);
+        assert_eq!(standings(&usual, &w, &Root::bare(3.0))[0][GRAY], 0.0);
+    }
+
+    /// Everyone's chances to win add up to one.
+    #[test]
+    fn the_chances_to_win_add_up() {
+        let s = floated_at(100, 0, 1);
+        let w = Weights::parse("worth 1\nincome 1\nprice 0.5").unwrap();
+        let r = Root::bare(3.0);
+        let total: f64 = (0..3).map(|p| win_score(&s, p, &w, &r, 4.0).0[MODEL]).sum();
+        assert!((total - 1000.0).abs() < 1e-9, "{total}");
+    }
+
+    /// A model averaged with itself predicts what it does alone.
+    #[test]
+    fn models_averaged_predict_their_mean() {
+        let s = floated_at(100, 0, 1);
+        let one = Weights::parse("worth 1\nmodel c24").unwrap();
+        let two = Weights::parse("worth 1\nmodel c24+c24").unwrap();
+        assert_ne!(two.also[0], 0);
+        let (a, b) = (
+            model_shares(&s, &one, &root(&s, &one)),
+            model_shares(&s, &two, &root(&s, &two)),
+        );
+        for (x, y) in a.iter().zip(b) {
+            assert!((x - y).abs() < 1e-12, "{a:?} against {b:?}");
+        }
     }
 
     #[test]

@@ -4,8 +4,7 @@ use std::collections::HashSet;
 
 use sim::{Kind, Move, Round, State};
 
-use crate::eval::{MODEL, Root, Score, Weights, evaluate, root, settled};
-use crate::net;
+use crate::eval::{MODEL, Root, Score, Weights, evaluate, model_shares, root, settled, win_score};
 use crate::player::{self, Brain, Player, decider, playable};
 use crate::rng::{Rng, mix};
 
@@ -54,6 +53,10 @@ pub struct Bot {
     /// counts a future that loses the game at its cost, which the margin does not: ahead,
     /// the bot avoids a gamble; behind, it takes one. It needs a model.
     pub risk: f64,
+    /// Above 0, the turn search judges positions by the bot's chance to win as `win_score`
+    /// reckons it, at this sharpness, instead of its margin over the rivals. The replies and
+    /// forks still choose as base does, which is what `temps` were fitted to.
+    pub win: f64,
 }
 
 /// Who is deciding, and in which turn. A turn lasts while this stays the same: the same
@@ -156,7 +159,11 @@ pub fn search(s: &State, bot: &Bot, rng: &mut Rng) -> Vec<Line> {
             for &m in &cands {
                 let mut child = *st;
                 child.apply(m);
-                let score = evaluate(&child, me, &bot.weights, &root);
+                let score = if bot.win > 0.0 {
+                    win_score(&child, me, &bot.weights, &root, bot.win)
+                } else {
+                    evaluate(&child, me, &bot.weights, &root)
+                };
                 let ended = child.over() || turn_key(&child) != key;
                 if ended || depth + 1 == MAX_DEPTH {
                     let mut l = *line;
@@ -277,7 +284,7 @@ pub fn chance(s: &State, me: usize, w: &Weights, root: &Root, sharpness: f64) ->
     } else {
         *s
     };
-    let shares = net::get(w.model).shares(&t, root);
+    let shares = model_shares(&t, w, root);
     let total: f64 = shares[..s.n()].iter().map(|x| x.powf(sharpness)).sum();
     shares[me].powf(sharpness) / total
 }
@@ -342,6 +349,7 @@ pub fn look_ahead(
         ahead: 0,
         ahead_rounds: 0,
         forks: 0,
+        win: 0.0,
         ..bot.clone()
     };
     let fork_bot = Bot {

@@ -72,6 +72,7 @@ impl Player {
                 fork_beam: 8,
                 temps: [TEMP_STOCK, TEMP_OPERATING],
                 risk: 0.0,
+                win: 0.0,
             };
             for line in search {
                 let mut kv = line.split('#').next().unwrap().split_whitespace();
@@ -100,6 +101,14 @@ impl Player {
     }
 
     pub fn describe(&self) -> String {
+        let text = self.describe_search();
+        match &self.brain {
+            Brain::Bot(b) if b.win > 0.0 => format!("{text} win={}", b.win),
+            _ => text,
+        }
+    }
+
+    fn describe_search(&self) -> String {
         match &self.brain {
             Brain::Random => format!("random salt={}", self.salt),
             // look-ahead shows only when on, and forks only when on, so reports without them
@@ -140,7 +149,7 @@ impl Player {
 }
 
 /// The settings of a bot's search rather than its weights, set in a spec or a weights file.
-pub const SEARCH: [&str; 12] = [
+pub const SEARCH: [&str; 13] = [
     "beam",
     "noise",
     "ahead",
@@ -153,6 +162,7 @@ pub const SEARCH: [&str; 12] = [
     "temp_stock",
     "temp_operating",
     "risk",
+    "win",
 ];
 
 fn set_search(b: &mut Bot, k: &str, v: &str) -> Result<(), String> {
@@ -172,6 +182,7 @@ fn set_search(b: &mut Bot, k: &str, v: &str) -> Result<(), String> {
         "temp_stock" => b.temps[0] = real()?,
         "temp_operating" => b.temps[1] = real()?,
         "risk" => b.risk = real()?,
+        "win" => b.win = real()?,
         _ => return Err(format!("unknown search setting {k}")),
     }
     Ok(())
