@@ -179,8 +179,7 @@ impl Weights {
                 let path = if name.contains('/') {
                     std::path::PathBuf::from(name)
                 } else {
-                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join(format!("models/{name}.txt"))
+                    crate::home().join(format!("models/{name}.txt"))
                 };
                 *id = net::load(&path)?;
             }

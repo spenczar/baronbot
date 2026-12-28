@@ -49,7 +49,7 @@ impl Player {
             let path = if name.contains('/') {
                 std::path::PathBuf::from(name)
             } else {
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("weights/{name}.txt"))
+                crate::home().join(format!("weights/{name}.txt"))
             };
             let text =
                 std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
