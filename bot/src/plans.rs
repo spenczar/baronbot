@@ -4,9 +4,9 @@
 use std::cell::RefCell;
 use std::collections::{BinaryHeap, HashMap};
 
-use sim::data::{NEIGHBORS, NONE, PHASE_TILES, TILES};
+use sim::data::{COMPANY_BLOCKS, NEIGHBORS, NONE, PHASE_TILES, TILES};
 use sim::map::{CITY, OFFBOARD, TOWN, is_edge, joins_table, paths};
-use sim::{CONNECTED, NCORPS, NHEXES, NTRAINS, Routes, State};
+use sim::{BY_CORP, CONNECTED, NCORPS, NHEXES, NTRAINS, Routes, State};
 
 use crate::rng::mix;
 
@@ -357,12 +357,27 @@ pub fn find(s: &State, c: usize, max_lays: usize, rounds: f64) -> Plans {
     }
     let max_lays = max_lays.min(MAX_LAYS) as u8;
     let (trains, n) = planning_trains(s, c);
-    let mut key = mix(crate::eval::company_map_key(s, c), max_lays as u64);
+    // Everything the plans are found from. The walk lays tiles beyond the hexes the company
+    // reaches now, where another company's track or token, or a private's blocker, can stop
+    // it, and which plans are kept depends on the rounds left. Keyed by the part of the map
+    // the company reaches, plans cut by a lay next to it were found again from the cache,
+    // and a thread's earlier games decided some of them.
+    let mut key = mix(
+        crate::eval::map_key(s),
+        (c as u64) << 16 | (s.corps[c].ferry as u64) << 8 | max_lays as u64,
+    );
+    key = mix(key, rounds.to_bits());
     for &t in &trains[..n] {
         key = mix(key, t as u64);
     }
     for (t, &x) in s.supply.iter().enumerate() {
         key = mix(key, (t as u64) << 8 | x as u64);
+    }
+    for (co, x) in s.companies.iter().enumerate() {
+        if COMPANY_BLOCKS[co] != NONE {
+            let gone = x.closed || (x.owner != NONE && x.owner >= BY_CORP);
+            key = mix(key, (co as u64) << 8 | gone as u64);
+        }
     }
     if let Some(p) = FOUND.with(|f| f.borrow().get(&key).copied()) {
         return p;

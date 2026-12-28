@@ -491,7 +491,7 @@ thread_local! {
 }
 
 /// A fingerprint of everything on the map a route depends on.
-fn map_key(s: &State) -> u64 {
+pub(crate) fn map_key(s: &State) -> u64 {
     LAST_MAP.with(|last| {
         let mut last = last.borrow_mut();
         if let Some((phase, hexes, key)) = &*last

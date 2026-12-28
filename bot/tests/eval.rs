@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use bot::eval::{company_map_key, company_runs, settled};
+use bot::eval::{company_map_key, company_runs, ors_left, settled};
+use bot::plans;
 use bot::starts::read_trace;
 
 /// Runs are cached by a fingerprint of the hexes a company's track reaches
@@ -78,4 +79,48 @@ fn a_split_city_is_scored_with_its_tokens_back() {
         waits > 100 && gains > 10 * losses,
         "{waits} waits, {gains} gains, {losses} losses"
     );
+}
+
+/// Track plans are cached by what they are found from (`plans::find`). Found in a thread that
+/// has seen nothing, in the order a game is played and again backwards, they must be the
+/// same. Keyed by only the part of the map a company reached, plans cut by another
+/// company's lay beside it, or found for other rounds left, came back from the cache, and a
+/// fair test's results depended on which games each thread had played before.
+#[test]
+fn track_plans_do_not_depend_on_what_was_found_before() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../traces/human.txt.gz");
+    let mut positions = Vec::new();
+    for g in read_trace(&path).unwrap().iter().take(12) {
+        let mut s = g.position(0).unwrap();
+        for (i, mv) in g.moves.iter().enumerate() {
+            if i % 7 == 0 && !s.over() {
+                positions.push(s);
+            }
+            s.apply(sim::Move::parse(mv).unwrap());
+        }
+    }
+    let find_all = |order: Vec<usize>| {
+        let positions = &positions;
+        std::thread::scope(|sc| {
+            sc.spawn(move || {
+                let mut out = vec![String::new(); positions.len()];
+                for i in order {
+                    let s = &positions[i];
+                    let rounds = ors_left(s, 2.5);
+                    out[i] = (0..sim::NCORPS)
+                        .map(|c| format!("{:?}", plans::find(s, c, 4, rounds).list()))
+                        .collect();
+                }
+                out
+            })
+            .join()
+            .unwrap()
+        })
+    };
+    let n = positions.len();
+    let forward = find_all((0..n).collect());
+    let backward = find_all((0..n).rev().collect());
+    let differ = (0..n).filter(|&i| forward[i] != backward[i]).count();
+    assert!(n > 1000, "only {n} positions");
+    assert_eq!(differ, 0, "{differ} of {n} positions found other plans");
 }
