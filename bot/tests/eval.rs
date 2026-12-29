@@ -124,3 +124,50 @@ fn track_plans_do_not_depend_on_what_was_found_before() {
     assert!(n > 1000, "only {n} positions");
     assert_eq!(differ, 0, "{differ} of {n} positions found other plans");
 }
+
+/// With `plan_upgrades`, a city a company already reaches is a plan's target, upgraded, and
+/// with `plan_trains` plans count the trains to come. Found at positions of the human games,
+/// some plans upgrade a city the company reaches, none splits one (its tokens cannot be
+/// seated on a planned map), and the trains to come run in order within the rounds left.
+#[test]
+fn plans_aim_at_upgrades_and_count_the_trains_to_come() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../traces/human.txt.gz");
+    let (mut upgrades, mut splits) = (0, 0);
+    for g in read_trace(&path).unwrap().iter().take(12) {
+        let mut s = g.position(0).unwrap();
+        for (i, mv) in g.moves.iter().enumerate() {
+            if i % 5 == 0 && !s.over() {
+                let rounds = ors_left(&s, 2.5);
+                for c in 0..sim::NCORPS {
+                    let sched = bot::eval::schedule(&s, c, rounds, 2.5);
+                    for w in sched.windows(2) {
+                        assert!(w[0].until <= w[1].from);
+                    }
+                    assert!(sched.iter().all(|x| 0.0 <= x.from && x.until <= rounds));
+                    let opts = plans::Opts {
+                        sched: &sched,
+                        upgrades: true,
+                    };
+                    let reached = s.graph(c).nodes;
+                    for p in plans::find_with(&s, c, 4, rounds, opts).list() {
+                        for l in p.lays() {
+                            let (old, new) = (
+                                &sim::data::TILES[l.old as usize],
+                                &sim::data::TILES[l.tile as usize],
+                            );
+                            if reached[l.hex as usize] != 0 && !old.cities.is_empty() {
+                                upgrades += 1;
+                            }
+                            if !old.cities.is_empty() && new.cities.len() != old.cities.len() {
+                                splits += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            s.apply(sim::Move::parse(mv).unwrap());
+        }
+    }
+    assert!(upgrades > 100, "{upgrades}");
+    assert_eq!(splits, 0);
+}

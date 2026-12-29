@@ -59,7 +59,7 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 11] = [
+pub const SETTINGS: [&str; 13] = [
     "pay_rate",
     "train_rate",
     "cash_rate",
@@ -71,6 +71,8 @@ pub const SETTINGS: [&str; 11] = [
     "own_trades",
     "price_rust",
     "priority",
+    "plan_trains",
+    "plan_upgrades",
 ];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
@@ -113,7 +115,18 @@ const PRICE_RUST: usize = 9;
 /// its place without seeing it. In the generation 54 games, first place in a stock round
 /// gained about 0.2 points more by the end than last.
 const PRIORITY: usize = 10;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0, 0.0, 0.0, 0.0];
+/// Above 0, track plans count their gain train by train, as `schedule` foresees the
+/// company's trains: those it has until they rust, then each it must buy. A plan routed with
+/// only the trains a company has now was worth nothing when those were too short to use
+/// it: in game 8 CFOR, with one 3 train, valued its way to Paris and its lay at E2 at 0.
+pub const PLAN_TRAINS: usize = 11;
+/// Above 0, a city a company already reaches is a target for its plans too, upgraded to the
+/// tile that makes it worth most. Plans aimed only at stops a company could not yet reach,
+/// so upgrading Paris, once reached, was never one; people's upgrades are half their lays.
+pub const PLAN_UPGRADES: usize = 12;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [
+    0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+];
 /// The most models a bot averages (`Weights::also`).
 pub const MAX_ALSO: usize = 2;
 
@@ -304,7 +317,25 @@ pub fn root(s: &State, w: &Weights) -> Root {
             [0.0; NPARTS]
         }
     });
-    let plans = if w.parts[PLANS] != 0.0 {
+    let later = w.settings[PLAN_TRAINS] != 0.0 || w.settings[PLAN_UPGRADES] != 0.0;
+    let plans = if w.parts[PLANS] != 0.0 && later {
+        let rate = w.settings[TRAIN_RATE];
+        let scheds = std::array::from_fn(|c| {
+            if w.settings[PLAN_TRAINS] != 0.0 {
+                schedule(s, c, horizon, rate)
+            } else {
+                Vec::new()
+            }
+        });
+        let upgrades = w.settings[PLAN_UPGRADES] != 0.0;
+        plans::find_all_with(
+            s,
+            w.settings[PLAN_LAYS] as usize,
+            horizon,
+            &scheds,
+            upgrades,
+        )
+    } else if w.parts[PLANS] != 0.0 {
         plans::find_all(s, w.settings[PLAN_LAYS] as usize, horizon)
     } else {
         [Plans::EMPTY; NCORPS]
@@ -811,7 +842,13 @@ fn outlook(s: &State, w: &Weights, ors: f64, plans: &[Plans; NCORPS]) -> Outlook
                 && s.operator() == c
                 && !done_this_round(s, c)
                 && s.turn_of().1 != "track";
-            plan[c] = plans::value(s, map.key, c, &plans[c], left, pay, building_over) / 10.0;
+            let sched = if w.settings[PLAN_TRAINS] != 0.0 {
+                schedule(s, c, left, rate)
+            } else {
+                Vec::new()
+            };
+            plan[c] =
+                plans::value(s, map.key, c, &plans[c], left, pay, building_over, &sched) / 10.0;
         }
         if earning && w.parts[TRAIN_LIFE] != 0.0 {
             let (lasting, owed) = train_life(s, &mut map, c, left, rate, pay);
@@ -1008,6 +1045,51 @@ fn train_life(s: &State, map: &mut Map, c: usize, left: f64, rate: f64, pay: f64
         from = until.max(from + 1.0);
     }
     (total, owed)
+}
+
+/// The trains company `c` runs over the `left` operating rounds to come, as `train_life`
+/// foresees them: those it has, each until it rusts, then, whenever it is left without one,
+/// the one on sale then, from the round after it is bought until it rusts in turn. A 7
+/// stands in for a D, as in train life. For plans (`PLAN_TRAINS`).
+pub fn schedule(s: &State, c: usize, left: f64, rate: f64) -> Vec<plans::Segment> {
+    let k = &s.corps[c];
+    let seg = |from: f64, until: f64, kinds: &[u8]| {
+        let mut trains = [NONE; 4];
+        let n = kinds.len().min(4);
+        for (x, &t) in trains.iter_mut().zip(&kinds[..n]) {
+            *x = if t as usize == D { D as u8 - 1 } else { t };
+        }
+        plans::Segment {
+            from,
+            until,
+            trains,
+            n: n as u8,
+        }
+    };
+    let mut trains: Vec<(f64, u8)> = k.trains[..k.ntrains as usize]
+        .iter()
+        .map(|&t| (rusts_at(s, t as usize, rate).min(left), t))
+        .collect();
+    trains.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut out = Vec::new();
+    let mut from = 0.0;
+    for i in 0..trains.len() {
+        let life = trains[i].0;
+        if life > from {
+            let kinds: Vec<u8> = trains[i..].iter().map(|x| x.1).collect();
+            out.push(seg(from, life, &kinds));
+            from = life;
+        }
+    }
+    while from < left {
+        let kind = on_sale_at(s, from, rate);
+        let until = rusts_at(s, kind, rate).min(left);
+        if until > from + 1.0 {
+            out.push(seg(from + 1.0, until, &[kind as u8]));
+        }
+        from = until.max(from + 1.0);
+    }
+    out
 }
 
 /// When, in operating rounds from now, a train of this kind rusts.

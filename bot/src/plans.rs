@@ -103,6 +103,59 @@ pub fn planning_trains(s: &State, c: usize) -> ([u8; 4], usize) {
     (out, n)
 }
 
+/// The trains a company runs from `from` to `until` operating rounds from now, as
+/// `eval::schedule` foresees them: those it has until they rust, then the one it must buy,
+/// a 7 standing in for a D.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Segment {
+    pub from: f64,
+    pub until: f64,
+    pub trains: [u8; 4],
+    pub n: u8,
+}
+
+impl Segment {
+    fn trains(&self) -> &[u8] {
+        &self.trains[..self.n as usize]
+    }
+
+    /// The rounds of the window from `a` to `b` that fall in this segment.
+    fn overlap(&self, a: f64, b: f64) -> f64 {
+        (self.until.min(b) - self.from.max(a)).max(0.0)
+    }
+}
+
+/// How plans are found beyond the first planner's way: train by train as `sched` foresees
+/// the company's trains (`plan_trains`), empty for the trains it has; and with `upgrades`,
+/// a city the company already reaches, upgraded to its most valuable tile, is a target too
+/// (`plan_upgrades`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Opts<'a> {
+    pub sched: &'a [Segment],
+    pub upgrades: bool,
+}
+
+/// A plan's gain over the rounds from `a` to `b`, train by train as `sched` has them: each
+/// segment's run with the plan's lays down less without, for the rounds of it in the window.
+fn scheduled_gain(
+    sched: &[Segment],
+    a: f64,
+    b: f64,
+    mut run: impl FnMut(&[u8], bool) -> f64,
+) -> f64 {
+    sched
+        .iter()
+        .map(|seg| {
+            let rounds = seg.overlap(a, b);
+            if rounds == 0.0 {
+                0.0
+            } else {
+                (run(seg.trains(), true) - run(seg.trains(), false)) * rounds
+            }
+        })
+        .sum()
+}
+
 /// What a stop on tile `t` is worth in the current phase: its best city, town or offboard.
 fn stop_value(s: &State, t: usize) -> u16 {
     let level = PHASE_TILES[s.phase as usize] as usize - 1;
@@ -175,7 +228,7 @@ struct Target {
 
 /// Cheapest-first over hex sides, out from everywhere the company's track could go on from:
 /// the fewest lays, then the least terrain, to each stop its routes cannot reach now.
-fn walk(s: &State, c: usize, max_lays: u8) -> Vec<Target> {
+fn walk(s: &State, c: usize, max_lays: u8, upgrades: bool) -> Vec<Target> {
     const UNSEEN: (u8, u16) = (u8::MAX, u16::MAX);
     let g = s.graph(c);
     let joins = joins_table();
@@ -226,6 +279,29 @@ fn walk(s: &State, c: usize, max_lays: u8) -> Vec<Target> {
         let hs = &s.hexes[h];
         let tile = hs.tile as usize;
         let reached = g.nodes[h] != 0;
+        // A city the company reaches, upgraded to the tile that makes it worth most. Not a
+        // split into two cities: its tokens come off until the layer's turn is over, which a
+        // planned map does not play, and the search tries every split anyway.
+        if reached && upgrades && lays < max_lays && !TILES[tile].cities.is_empty() {
+            let reach = g.hexes[h] & 0x3f;
+            let best = s
+                .lays_on(c, h, reach)
+                .into_iter()
+                .filter(|&(t, _)| TILES[t].cities.len() == TILES[tile].cities.len())
+                .map(|(t, r)| (stop_value(s, t), t, r))
+                .filter(|x| x.0 > stop_value(s, tile))
+                .max_by_key(|x| (x.0, std::cmp::Reverse((x.1, x.2))));
+            if let Some((stop, t, r)) = best {
+                let lay = Lay {
+                    hex: h8,
+                    tile: t as u8,
+                    rot: r,
+                    old: tile as u8,
+                };
+                let more = (lays + 1, cost + s.upgrade_cost(h) as u16);
+                note(h, more, at, Some(lay), stop);
+            }
+        }
         // a stop here, on the track as it stands or on a tile laid toward it
         if !reached {
             if joins[tile * 6 + hs.rot as usize].stops & (1 << a) != 0 {
@@ -341,6 +417,11 @@ fn run(s: &State, c: usize) -> f64 {
     Routes::new(s).revenue(c, &trains[..n]) as f64
 }
 
+/// The company's best run on a map with these trains.
+fn run_with(s: &State, c: usize, trains: &[u8]) -> f64 {
+    Routes::new(s).revenue(c, trains) as f64
+}
+
 thread_local! {
     /// Plans already found, by what they depend on: the part of the map the company reaches,
     /// its planning trains, the supply and the most lays.
@@ -351,6 +432,12 @@ thread_local! {
 /// at most `max_lays` lays, best first by their run's gain over what the company runs now,
 /// for the operating rounds `rounds` left once it is built.
 pub fn find(s: &State, c: usize, max_lays: usize, rounds: f64) -> Plans {
+    find_with(s, c, max_lays, rounds, Opts::default())
+}
+
+/// `find`, the planner's later ways as `opts` asks.
+pub fn find_with(s: &State, c: usize, max_lays: usize, rounds: f64, opts: Opts) -> Plans {
+    let sched = opts.sched;
     let k = &s.corps[c];
     if !k.floated || !k.tok_hex[..k.ntokens as usize].iter().any(|&h| h != NONE) {
         return Plans::default();
@@ -370,6 +457,14 @@ pub fn find(s: &State, c: usize, max_lays: usize, rounds: f64) -> Plans {
     for &t in &trains[..n] {
         key = mix(key, t as u64);
     }
+    key = mix(key, opts.upgrades as u64);
+    for seg in sched {
+        key = mix(key, seg.from.to_bits());
+        key = mix(key, seg.until.to_bits());
+        for &t in seg.trains() {
+            key = mix(key, t as u64);
+        }
+    }
     for (t, &x) in s.supply.iter().enumerate() {
         key = mix(key, (t as u64) << 8 | x as u64);
     }
@@ -383,7 +478,7 @@ pub fn find(s: &State, c: usize, max_lays: usize, rounds: f64) -> Plans {
         return p;
     }
     let now = run(s, c);
-    let mut targets = walk(s, c, max_lays);
+    let mut targets = walk(s, c, max_lays, opts.upgrades);
     targets.sort_by_key(|t| (std::cmp::Reverse(t.stop), t.nlays, t.cost, t.hex));
     let mut routed: Vec<(f64, Plan)> = Vec::new();
     for t in targets.iter().take(ROUTED) {
@@ -398,9 +493,19 @@ pub fn find(s: &State, c: usize, max_lays: usize, rounds: f64) -> Plans {
             run: ran,
         };
         let finish = rounds_to_finish(&progress(s, &plan));
-        let value = (ran - now) * (rounds - finish).max(0.0) - t.cost as f64;
-        if ran > now && value > 0.0 {
-            routed.push((value, plan));
+        if sched.is_empty() {
+            let value = (ran - now) * (rounds - finish).max(0.0) - t.cost as f64;
+            if ran > now && value > 0.0 {
+                routed.push((value, plan));
+            }
+        } else {
+            let gain = scheduled_gain(sched, finish, rounds, |trains, laid| {
+                run_with(if laid { &u } else { s }, c, trains)
+            });
+            let value = gain - t.cost as f64;
+            if value > 0.0 {
+                routed.push((value, plan));
+            }
         }
     }
     routed.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.target.cmp(&b.1.target)));
@@ -430,14 +535,15 @@ pub fn find(s: &State, c: usize, max_lays: usize, rounds: f64) -> Plans {
 /// worth, as `find` ranks them, with its lays and terrain, and for each whether `find` routes
 /// it (the best `ROUTED`), the run once its lays are down, and the value `find` gives it:
 /// why a plan was kept or not.
-pub fn explain(s: &State, c: usize, max_lays: usize, rounds: f64) -> Vec<String> {
+pub fn explain(s: &State, c: usize, max_lays: usize, rounds: f64, opts: Opts) -> Vec<String> {
     use sim::data::HEX_NAMES;
+    let sched = opts.sched;
     let k = &s.corps[c];
     if !k.floated || !k.tok_hex[..k.ntokens as usize].iter().any(|&h| h != NONE) {
         return vec!["no plans: not floated, or no token on the map".to_string()];
     }
     let now = run(s, c);
-    let mut targets = walk(s, c, max_lays.min(MAX_LAYS) as u8);
+    let mut targets = walk(s, c, max_lays.min(MAX_LAYS) as u8, opts.upgrades);
     targets.sort_by_key(|t| (std::cmp::Reverse(t.stop), t.nlays, t.cost, t.hex));
     targets
         .iter()
@@ -464,7 +570,13 @@ pub fn explain(s: &State, c: usize, max_lays: usize, rounds: f64) -> Vec<String>
                         run: ran,
                     };
                     let finish = rounds_to_finish(&progress(s, &plan));
-                    let value = (ran - now) * (rounds - finish).max(0.0) - t.cost as f64;
+                    let value = if sched.is_empty() {
+                        (ran - now) * (rounds - finish).max(0.0) - t.cost as f64
+                    } else {
+                        scheduled_gain(sched, finish, rounds, |trains, laid| {
+                            run_with(if laid { &u } else { s }, c, trains)
+                        }) - t.cost as f64
+                    };
                     format!("runs {ran} for {now} now, value {value:.0}")
                 }
             };
@@ -483,6 +595,23 @@ pub fn explain(s: &State, c: usize, max_lays: usize, rounds: f64) -> Vec<String>
 /// Every company's plans at a root.
 pub fn find_all(s: &State, max_lays: usize, rounds: f64) -> [Plans; NCORPS] {
     std::array::from_fn(|c| find(s, c, max_lays, rounds))
+}
+
+/// Every company's plans at a root, each with its schedule of trains (`find_with`).
+pub fn find_all_with(
+    s: &State,
+    max_lays: usize,
+    rounds: f64,
+    scheds: &[Vec<Segment>; NCORPS],
+    upgrades: bool,
+) -> [Plans; NCORPS] {
+    std::array::from_fn(|c| {
+        let opts = Opts {
+            sched: &scheds[c],
+            upgrades,
+        };
+        find_with(s, c, max_lays, rounds, opts)
+    })
 }
 
 /// Where a plan stands at a position.
@@ -545,8 +674,13 @@ thread_local! {
 /// key `map`.
 fn planned_run(s: &State, map: u64, c: usize, to_do: &[Lay]) -> f64 {
     let (trains, n) = planning_trains(s, c);
+    planned_run_with(s, map, c, &trains[..n], to_do)
+}
+
+/// `planned_run` with these trains.
+fn planned_run_with(s: &State, map: u64, c: usize, trains: &[u8], to_do: &[Lay]) -> f64 {
     let mut key = mix(map, c as u64 | (s.corps[c].ferry as u64) << 8);
-    for &t in &trains[..n] {
+    for &t in trains {
         key = mix(key, t as u64);
     }
     for l in to_do {
@@ -559,7 +693,7 @@ fn planned_run(s: &State, map: u64, c: usize, to_do: &[Lay]) -> f64 {
         return r;
     }
     let r = match planned(s, to_do) {
-        Some(u) => run(&u, c),
+        Some(u) => run_with(&u, c, trains),
         None => 0.0,
     };
     PLANNED.with(|p| {
@@ -576,7 +710,9 @@ fn planned_run(s: &State, map: u64, c: usize, to_do: &[Lay]) -> f64 {
 /// of its run over the run now, from the round it could be finished to the end of the `left`
 /// operating rounds the company still runs in, at `pay`, less the terrain still to pay, and
 /// never below 0. `building_over` says the company has passed its track this round but not
-/// yet run. A plan already built is worth nothing here: income counts it.
+/// yet run. A plan already built is worth nothing here: income counts it. With `sched`,
+/// the gain is counted train by train as it foresees them (`plan_trains`).
+#[allow(clippy::too_many_arguments)]
 pub fn value(
     s: &State,
     map: u64,
@@ -585,6 +721,7 @@ pub fn value(
     left: f64,
     pay: f64,
     building_over: bool,
+    sched: &[Segment],
 ) -> f64 {
     if plans.n == 0 {
         return 0.0;
@@ -601,10 +738,17 @@ pub fn value(
             .iter()
             .map(|l| TILES[l.old as usize].cost as f64)
             .sum();
-        let gain = planned_run(s, map, c, &to_do) - now;
         // track comes before the run, so a plan finished in a round earns in it
-        let earning = left - rounds_to_finish(&g) + 1.0 - if building_over { 1.0 } else { 0.0 };
-        best = best.max(gain * earning.max(0.0) * pay - terrain);
+        let from = rounds_to_finish(&g) - 1.0 + if building_over { 1.0 } else { 0.0 };
+        if sched.is_empty() {
+            let gain = planned_run(s, map, c, &to_do) - now;
+            best = best.max(gain * (left - from).max(0.0) * pay - terrain);
+        } else {
+            let gain = scheduled_gain(sched, from, left, |trains, laid| {
+                planned_run_with(s, map, c, trains, if laid { &to_do } else { &[] })
+            });
+            best = best.max(gain * pay - terrain);
+        }
     }
     best
 }

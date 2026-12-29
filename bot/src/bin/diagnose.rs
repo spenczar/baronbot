@@ -4,8 +4,8 @@
 //! evaluation ranks first goes on to win, by phase. Ranking by worth alone is the floor.
 //! Agreement: how often each bot's move is the move the person made, over every decision
 //! with a choice, by kind, and for the eventual winner's moves alone.
-//!     target/release/diagnose traces/human.txt.gz --plans
-//! Track plans instead (docs/05-track-plans.md, "Checking plans"). Cover: of people's lays,
+//!     target/release/diagnose traces/human.txt.gz --plans [BOT]
+//! Track plans instead, found with the bot's settings if one is given (docs/05-track-plans.md, "Checking plans"). Cover: of people's lays,
 //! the share on a hex of one of the company's plans, beside the share of the hexes it could
 //! lay on that its plans name; of their tokens, the share in a city on the way of any
 //! company's plans. Reliability: of each company's best plan at the start of an operating
@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bot::eval::{horizon, standing_totals};
-use bot::plans::{Plan, find, find_all, planning_trains, progress, rounds_to_finish};
+use bot::plans::{Plan, planning_trains, progress, rounds_to_finish};
 use bot::player::{Brain, Player, choose, decider, decision_rng};
 use bot::starts::{TraceGame, read_trace};
 use sim::data::PHASE_NAMES;
@@ -63,8 +63,26 @@ fn credit(scores: &[f64], won: &[usize]) -> f64 {
 const PLAN_LAYS: usize = 4;
 
 /// Cover and reliability of track plans on every game (the module's comment).
-fn check_plans(games: &[TraceGame]) {
-    let w = bot::eval::Weights::parse("worth 1").unwrap();
+fn check_plans(games: &[TraceGame], w: &bot::eval::Weights) {
+    let on = w.settings[bot::eval::PLAN_TRAINS] != 0.0;
+    let upgrades = w.settings[bot::eval::PLAN_UPGRADES] != 0.0;
+    let rate = w.settings[bot::eval::TRAIN_RATE];
+    // a company's plans, with the trains it will run if the weights plan with them
+    let find = |s: &State, c: usize, h: f64| {
+        let sched = if on {
+            bot::eval::schedule(s, c, h, rate)
+        } else {
+            Vec::new()
+        };
+        let opts = bot::plans::Opts {
+            sched: &sched,
+            upgrades,
+        };
+        bot::plans::find_with(s, c, PLAN_LAYS, h, opts)
+    };
+    let find_all = |s: &State, h: f64| -> Vec<bot::plans::Plans> {
+        (0..NCORPS).map(|c| find(s, c, h)).collect()
+    };
     let next = AtomicUsize::new(0);
     let total = Mutex::new(Tally::new());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -106,9 +124,9 @@ fn check_plans(games: &[TraceGame]) {
                                     true
                                 }
                             });
-                            let h = horizon(&s, &w);
+                            let h = horizon(&s, w);
                             for c in 0..NCORPS {
-                                let plans = find(&s, c, PLAN_LAYS, h);
+                                let plans = find(&s, c, h);
                                 if let Some(p) = plans.list().first()
                                     && !pending.iter().any(|x| x.0 == c)
                                 {
@@ -122,7 +140,7 @@ fn check_plans(games: &[TraceGame]) {
                         let c = s.operator();
                         let own = s.round == Round::Operating && s.turn_of().0 == Ent::Corp(c);
                         if own && m.kind() == Kind::Lay && s.turn_of().1 == "track" {
-                            let plans = find(&s, c, PLAN_LAYS, horizon(&s, &w));
+                            let plans = find(&s, c, horizon(&s, w));
                             let named: Vec<u8> = plans
                                 .list()
                                 .iter()
@@ -154,7 +172,7 @@ fn check_plans(games: &[TraceGame]) {
                             }
                         }
                         if own && m.kind() == Kind::Token && s.turn_of().1 == "token" {
-                            let all_plans = find_all(&s, PLAN_LAYS, horizon(&s, &w));
+                            let all_plans = find_all(&s, horizon(&s, w));
                             let on_way = all_plans.iter().any(|ps| {
                                 ps.list().iter().any(|p| {
                                     p.target == m.a() || p.lays().iter().any(|l| l.hex == m.a())
@@ -179,12 +197,20 @@ fn check_plans(games: &[TraceGame]) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(path) = args.first() else {
-        eprintln!("usage: diagnose TRACE [BOT...] | diagnose TRACE --plans");
+        eprintln!("usage: diagnose TRACE [BOT...] | diagnose TRACE --plans [BOT]");
         std::process::exit(2);
     };
     if args.get(1).is_some_and(|a| a == "--plans") {
         let games = read_trace(Path::new(path)).unwrap_or_else(|e| panic!("{e}"));
-        check_plans(&games);
+        // the plans' settings (plan_trains, train_rate) from a bot's weights, or the defaults
+        let w = match args.get(2) {
+            Some(spec) => match Player::parse(spec).map(|p| p.brain) {
+                Ok(Brain::Bot(b)) => b.weights,
+                _ => panic!("{spec}: not a bot"),
+            },
+            None => bot::eval::Weights::parse("worth 1").unwrap(),
+        };
+        check_plans(&games, &w);
         return;
     }
     let specs: Vec<String> = if args.len() > 1 {

@@ -625,6 +625,25 @@ impl State {
             })
     }
 
+    /// Every tile and rotation company `c` could lay on hex `h` as its own lay, whoever's turn
+    /// it is, joining its track on one of the sides in `reach`: the checks the lays above make
+    /// of each tile, in tile and rotation order. What it costs, and whether the turn still
+    /// allows a lay or an upgrade, is the caller's to judge.
+    pub fn lays_on(&self, c: usize, h: usize, reach: u8) -> Vec<(usize, u8)> {
+        let mut out = Vec::new();
+        if self.blocked_hex(h, Ent::Corp(c)) {
+            return out;
+        }
+        for t in self.potential_tiles(h) {
+            for r in 0..6 {
+                if self.track_rotation_ok(c, h, t, r, reach) && self.track_kept(h, t, r) {
+                    out.push((t, r));
+                }
+            }
+        }
+        out
+    }
+
     /// A tile and rotation company `c` could lay on hex `h` as its own lay, whoever's turn it
     /// is, with track from side `from` to side `to`, or to a stop when `to` is None: the
     /// checks the lays above make of each tile, with the company's track arriving at `from`.

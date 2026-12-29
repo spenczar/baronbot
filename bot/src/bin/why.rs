@@ -10,7 +10,9 @@
 
 use std::path::Path;
 
-use bot::eval::{MODEL, PARTS, SCORE_NAMES, horizon, outlook_lines, root};
+use bot::eval::{
+    MODEL, PARTS, PLAN_TRAINS, SCORE_NAMES, TRAIN_RATE, horizon, outlook_lines, root, schedule,
+};
 use bot::plans::{describe, explain, find};
 use bot::player::{Brain, Player, decider, decision_rng};
 use bot::search::{look_ahead, search};
@@ -97,7 +99,28 @@ fn main() {
             "{name}'s targets, best stop first (* routed), {:.1} rounds left:",
             rounds
         );
-        for x in explain(&s, c, 4, rounds) {
+        let sched = if bot.weights.settings[PLAN_TRAINS] != 0.0 {
+            schedule(&s, c, rounds, bot.weights.settings[TRAIN_RATE])
+        } else {
+            Vec::new()
+        };
+        for seg in &sched {
+            let names: Vec<&str> = seg.trains[..seg.n as usize]
+                .iter()
+                .map(|&t| sim::data::TRAIN_NAMES[t as usize])
+                .collect();
+            println!(
+                "  trains {} from round {:.1} to {:.1}",
+                names.join(","),
+                seg.from,
+                seg.until
+            );
+        }
+        let opts = bot::plans::Opts {
+            sched: &sched,
+            upgrades: bot.weights.settings[bot::eval::PLAN_UPGRADES] != 0.0,
+        };
+        for x in explain(&s, c, 4, rounds, opts) {
             println!("  {x}");
         }
         return;
