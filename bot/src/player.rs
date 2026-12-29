@@ -73,6 +73,7 @@ impl Player {
                 temps: [TEMP_STOCK, TEMP_OPERATING],
                 risk: 0.0,
                 win: 0.0,
+                friction: 0.0,
             };
             for line in search {
                 let mut kv = line.split('#').next().unwrap().split_whitespace();
@@ -103,7 +104,16 @@ impl Player {
     pub fn describe(&self) -> String {
         let text = self.describe_search();
         match &self.brain {
-            Brain::Bot(b) if b.win > 0.0 => format!("{text} win={}", b.win),
+            Brain::Bot(b) => {
+                let mut text = text;
+                if b.win > 0.0 {
+                    text += &format!(" win={}", b.win);
+                }
+                if b.friction > 0.0 {
+                    text += &format!(" friction={}", b.friction);
+                }
+                text
+            }
             _ => text,
         }
     }
@@ -149,7 +159,7 @@ impl Player {
 }
 
 /// The settings of a bot's search rather than its weights, set in a spec or a weights file.
-pub const SEARCH: [&str; 13] = [
+pub const SEARCH: [&str; 14] = [
     "beam",
     "noise",
     "ahead",
@@ -163,6 +173,7 @@ pub const SEARCH: [&str; 13] = [
     "temp_operating",
     "risk",
     "win",
+    "friction",
 ];
 
 fn set_search(b: &mut Bot, k: &str, v: &str) -> Result<(), String> {
@@ -183,6 +194,7 @@ fn set_search(b: &mut Bot, k: &str, v: &str) -> Result<(), String> {
         "temp_operating" => b.temps[1] = real()?,
         "risk" => b.risk = real()?,
         "win" => b.win = real()?,
+        "friction" => b.friction = real()?,
         _ => return Err(format!("unknown search setting {k}")),
     }
     Ok(())

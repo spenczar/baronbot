@@ -57,6 +57,19 @@ pub struct Bot {
     /// reckons it, at this sharpness, instead of its margin over the rivals. The replies and
     /// forks still choose as base does, which is what `temps` were fitted to.
     pub win: f64,
+    /// What each buy or sell costs a turn, in the bot's score, so turns that score alike go
+    /// to the one with fewer trades. Without it, a share bought and sold back where the
+    /// price cannot fall, at the foot of the market, ties with passing, and the noise picks
+    /// one of the many ways to trade over the one way to pass. The replies pay it too.
+    pub friction: f64,
+}
+
+/// The shares a turn buys and sells, which `Bot::friction` charges for.
+fn trades(moves: &[Move]) -> f64 {
+    moves
+        .iter()
+        .filter(|m| matches!(m.kind(), Kind::BuyIpo | Kind::BuyMarket | Kind::Sell))
+        .count() as f64
 }
 
 /// Who is deciding, and in which turn. A turn lasts while this stays the same: the same
@@ -197,7 +210,7 @@ pub fn search(s: &State, bot: &Bot, rng: &mut Rng) -> Vec<Line> {
             .collect();
     }
     for l in &mut done {
-        l.value = l.score.total();
+        l.value = l.score.total() - bot.friction * trades(l.moves());
         if bot.noise != 0.0 {
             l.value *= 1.0 + bot.noise * (2.0 * rng.float() - 1.0);
         }
@@ -474,7 +487,7 @@ pub fn look_ahead(
             }
             x
         };
-        line.value = line.score.total();
+        line.value = line.score.total() - bot.friction * trades(line.moves());
         if bot.noise != 0.0 {
             line.value *= 1.0 + bot.noise * (2.0 * rng.float() - 1.0);
         }
@@ -546,5 +559,35 @@ mod tests {
         // no room, or a sure choice, is no fork
         assert_eq!(forks(&lines, 7.0, 0.15, 1).len(), 1);
         assert_eq!(forks(&lines, 0.1, 0.15, 4).len(), 1);
+    }
+
+    /// In game 8 against a person, a bot bought two shares at the foot of the market and
+    /// sold them back: the same position as passing, so the same score, and the noise chose.
+    /// With friction each trade costs a point, and a tie goes to the turn with fewer.
+    #[test]
+    fn equal_turns_go_to_the_one_with_fewer_trades() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../traces/human.txt.gz");
+        let g = &crate::starts::read_trace(&path).unwrap()[0];
+        let Brain::Bot(bot) = Player::parse("base,noise=0,friction=1").unwrap().brain else {
+            panic!("base is a bot")
+        };
+        let mut s = g.position(0).unwrap();
+        let mut checked = 0;
+        for mv in &g.moves {
+            if s.round == Round::Stock && checked < 4 {
+                let lines = search(&s, &bot, &mut Rng::new(1));
+                for l in &lines {
+                    assert_eq!(l.value, l.score.total() - trades(l.moves()));
+                }
+                for w in lines.windows(2) {
+                    if w[0].score.total() == w[1].score.total() {
+                        assert!(trades(w[0].moves()) <= trades(w[1].moves()));
+                    }
+                }
+                checked += 1;
+            }
+            s.apply(Move::parse(mv).unwrap());
+        }
+        assert_eq!(checked, 4);
     }
 }
