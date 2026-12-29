@@ -62,6 +62,11 @@ pub struct Bot {
     /// price cannot fall, at the foot of the market, ties with passing, and the noise picks
     /// one of the many ways to trade over the one way to pass. The replies pay it too.
     pub friction: f64,
+    /// Plays out a turn of passing alone beside the best `lines`, wherever passing ends the
+    /// turn. The lines played out are the best by the score before looking ahead, which
+    /// can leave passing out: in game 8 a bot bought a share that the look-ahead, once
+    /// passing was among its lines, said to sell straight back.
+    pub keep_pass: bool,
 }
 
 /// The shares a turn buys and sells, which `Bot::friction` charges for.
@@ -374,7 +379,15 @@ pub fn look_ahead(
         salt: 0,
     };
     let risk = bot.risk > 0.0 && bot.weights.model != 0;
-    let n = bot.lines.clamp(1, lines.len());
+    let mut n = bot.lines.clamp(1, lines.len());
+    if bot.keep_pass
+        && let Some(i) = lines[n..]
+            .iter()
+            .position(|(l, _)| l.len == 1 && l.moves[0].kind() == Kind::Pass)
+    {
+        lines.swap(n, n + i);
+        n += 1;
+    }
     let mut all = Vec::new();
     for (line, futures) in &mut lines[..n] {
         // drawn whatever happens below, so each line's replies have their own numbers

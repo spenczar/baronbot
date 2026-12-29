@@ -74,6 +74,7 @@ impl Player {
                 risk: 0.0,
                 win: 0.0,
                 friction: 0.0,
+                keep_pass: false,
             };
             for line in search {
                 let mut kv = line.split('#').next().unwrap().split_whitespace();
@@ -111,6 +112,9 @@ impl Player {
                 }
                 if b.friction > 0.0 {
                     text += &format!(" friction={}", b.friction);
+                }
+                if b.keep_pass {
+                    text += " keep_pass=1";
                 }
                 text
             }
@@ -159,7 +163,7 @@ impl Player {
 }
 
 /// The settings of a bot's search rather than its weights, set in a spec or a weights file.
-pub const SEARCH: [&str; 14] = [
+pub const SEARCH: [&str; 15] = [
     "beam",
     "noise",
     "ahead",
@@ -174,6 +178,7 @@ pub const SEARCH: [&str; 14] = [
     "risk",
     "win",
     "friction",
+    "keep_pass",
 ];
 
 fn set_search(b: &mut Bot, k: &str, v: &str) -> Result<(), String> {
@@ -195,6 +200,7 @@ fn set_search(b: &mut Bot, k: &str, v: &str) -> Result<(), String> {
         "risk" => b.risk = real()?,
         "win" => b.win = real()?,
         "friction" => b.friction = real()?,
+        "keep_pass" => b.keep_pass = count()? != 0,
         _ => return Err(format!("unknown search setting {k}")),
     }
     Ok(())

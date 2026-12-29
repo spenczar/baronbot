@@ -59,7 +59,7 @@ pub const SCORE_NAMES: [&str; NPARTS + 1] = [
 pub const MODEL: usize = NPARTS;
 
 /// Numbers the parts use, which a weights file may also set.
-pub const SETTINGS: [&str; 10] = [
+pub const SETTINGS: [&str; 11] = [
     "pay_rate",
     "train_rate",
     "cash_rate",
@@ -70,6 +70,7 @@ pub const SETTINGS: [&str; 10] = [
     "model_plans",
     "own_trades",
     "price_rust",
+    "priority",
 ];
 pub const NSETTINGS: usize = SETTINGS.len();
 /// the share of operating rounds in which a company pays out
@@ -105,7 +106,14 @@ const OWN_TRADES: usize = 8;
 /// round its last train rusts, as it must to buy another, instead of paying every round
 /// after its first train.
 const PRICE_RUST: usize = 9;
-const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0, 0.0, 0.0];
+/// What going first in the next stock round is worth over going last, in points of the
+/// final worth's share, the places between in proportion (`priority`). The next order is
+/// the order the players passed in (G1894's NEXT_SR_PLAYER_ORDER, first_to_pass), and
+/// neither the models nor the other parts read it, so a bot that traded for nothing lost
+/// its place without seeing it. In the generation 54 games, first place in a stock round
+/// gained about 0.2 points more by the end than last.
+const PRIORITY: usize = 10;
+const DEFAULT_SETTINGS: [f64; NSETTINGS] = [0.8, 2.5, 2.0, 1.0, 0.0, 4.0, 3.0, 0.0, 0.0, 0.0, 0.0];
 /// The most models a bot averages (`Weights::also`).
 pub const MAX_ALSO: usize = 2;
 
@@ -338,6 +346,63 @@ pub fn model_shares(s: &State, w: &Weights, root: &Root) -> [f64; MAX_PLAYERS] {
     }
     for a in &mut out {
         *a /= k;
+    }
+    let bonus = priority(s, w);
+    for (a, b) in out.iter_mut().zip(bonus) {
+        *a += b;
+    }
+    out
+}
+
+/// Each player's place in the next stock round's order, 0 first. In a stock round, those
+/// who have passed come first, in the order they passed (Round::Stock#finish_round, with
+/// first_to_pass), then the rest as their turns come, as if each passed at their next;
+/// after it, the order it set.
+pub fn next_places(s: &State) -> [usize; MAX_PLAYERS] {
+    let n = s.n();
+    let mut places = [0; MAX_PLAYERS];
+    if s.round != Round::Stock {
+        for (i, &p) in s.order[..n].iter().enumerate() {
+            places[p as usize] = i;
+        }
+        return places;
+    }
+    let mut placed = [false; MAX_PLAYERS];
+    let mut k = 0;
+    for &p in &s.pass_order[..s.npass_order as usize] {
+        places[p as usize] = k;
+        placed[p as usize] = true;
+        k += 1;
+    }
+    // A player who has bought or sold this turn is not passed when the turn ends
+    // (BuySellParShares#pass!), so they come round again after the others.
+    let m = s.nentities as usize;
+    let first = s.entity_index as usize + s.acted as usize;
+    for i in 0..m {
+        let p = s.entities[(first + i) % m] as usize;
+        if p < n && !placed[p] {
+            places[p] = k;
+            placed[p] = true;
+            k += 1;
+        }
+    }
+    places
+}
+
+/// What each player's place in the next stock round adds to their predicted share
+/// (`PRIORITY`), less the players' mean, so the shares still add up. Nothing in the auction,
+/// whose order is not the stock round's, or once the game is over.
+fn priority(s: &State, w: &Weights) -> [f64; MAX_PLAYERS] {
+    let mut out = [0.0; MAX_PLAYERS];
+    let k = w.settings[PRIORITY];
+    if k == 0.0 || s.round == Round::Auction || s.over() {
+        return out;
+    }
+    let n = s.n();
+    let places = next_places(s);
+    for (p, x) in out.iter_mut().enumerate().take(n) {
+        // first gets the whole, last nothing, then the mean, half, comes off
+        *x = k / 100.0 * ((n - 1 - places[p]) as f64 / (n - 1) as f64 - 0.5);
     }
     out
 }
@@ -1020,6 +1085,14 @@ fn standings(s: &State, w: &Weights, root: &Root) -> [[f64; NPARTS]; MAX_PLAYERS
     for (p, row) in v.iter_mut().enumerate().take(s.n()) {
         row[WORTH] = s.worth(p) as f64;
     }
+    // the place in the next stock round, as a share of everyone's worth now
+    let bonus = priority(s, w);
+    if bonus.iter().any(|&b| b != 0.0) {
+        let total: f64 = (0..s.n()).map(|p| s.worth(p).max(0) as f64).sum();
+        for (row, b) in v.iter_mut().zip(bonus) {
+            row[WORTH] += b * total;
+        }
+    }
     if s.over() || w.parts[1..].iter().all(|&x| x == 0.0) {
         return v;
     }
@@ -1367,6 +1440,38 @@ mod tests {
         for (x, y) in a.iter().zip(b) {
             assert!((x - y).abs() < 1e-12, "{a:?} against {b:?}");
         }
+    }
+
+    /// The next stock round goes in the order the players passed in (G1894's
+    /// NEXT_SR_PLAYER_ORDER, first_to_pass), so the first to pass is first next time, and
+    /// where a round ends on a pass, the order it sets is the one foreseen before it. (One
+    /// that ends on a buy, after which nobody can do anything, skips the buyer last.)
+    #[test]
+    fn the_next_stock_round_goes_in_the_order_the_players_passed() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../traces/human.txt.gz");
+        let w = Weights::parse("worth 1\npriority 0.6").unwrap();
+        let (mut passed, mut ended) = (0, 0);
+        for g in crate::starts::read_trace(&path).unwrap().iter().take(20) {
+            let mut s = g.position(0).unwrap();
+            for mv in &g.moves {
+                let before = s;
+                let foreseen = next_places(&s);
+                s.apply(sim::Move::parse(mv).unwrap());
+                if s.round == Round::Stock && s.npass_order > 0 {
+                    assert_eq!(next_places(&s)[s.pass_order[0] as usize], 0);
+                    passed += 1;
+                }
+                if before.round == Round::Stock && s.round != Round::Stock {
+                    if mv == "pass" {
+                        assert_eq!(next_places(&s), foreseen, "{}", g.name);
+                        ended += 1;
+                    }
+                    let bonus: f64 = priority(&s, &w).iter().sum();
+                    assert!(bonus.abs() < 1e-12, "{bonus}");
+                }
+            }
+        }
+        assert!(passed > 100 && ended > 50, "{passed} {ended}");
     }
 
     #[test]
