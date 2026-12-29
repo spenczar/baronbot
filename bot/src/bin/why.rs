@@ -3,14 +3,15 @@
 //!     cargo run --release -p bot --bin why -- traces/human.txt.gz 273544 40 base
 //! Options after the bot: --top N lines (default 12); --outlook shows, after each line, the
 //! company-by-company outlook its last position was scored on; --plans shows each company's
-//! track plans at the position (docs/05-track-plans.md) and stops there; --seed S searches
+//! track plans at the position (docs/05-track-plans.md) and stops there; --targets COMPANY
+//! lists every stop the planner reached for it and what it made of each; --seed S searches
 //! as a game with that seed would (the seed line of a trace from the site), so it replays
 //! the bridge's choice.
 
 use std::path::Path;
 
 use bot::eval::{MODEL, PARTS, SCORE_NAMES, horizon, outlook_lines, root};
-use bot::plans::{describe, find};
+use bot::plans::{describe, explain, find};
 use bot::player::{Brain, Player, decider, decision_rng};
 use bot::search::{look_ahead, search};
 use bot::starts::read_trace;
@@ -23,7 +24,9 @@ fn fail(msg: &str) -> ! {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 4 {
-        fail("usage: why TRACE GAME POSITION BOT [--top N] [--outlook] [--plans] [--seed S]");
+        fail(
+            "usage: why TRACE GAME POSITION BOT [--top N] [--outlook] [--plans] [--targets COMPANY] [--seed S]",
+        );
     }
     let (file, game, at) = (&args[0], &args[1], &args[2]);
     let at: usize = at.parse().unwrap_or_else(|_| fail("bad position"));
@@ -31,6 +34,7 @@ fn main() {
     let mut top = 12;
     let mut show_outlook = false;
     let mut show_plans = false;
+    let mut targets: Option<String> = None;
     let mut seed = 0;
     let mut rest = args[4..].iter();
     while let Some(a) = rest.next() {
@@ -49,6 +53,13 @@ fn main() {
             }
             "--outlook" => show_outlook = true,
             "--plans" => show_plans = true,
+            "--targets" => {
+                targets = Some(
+                    rest.next()
+                        .cloned()
+                        .unwrap_or_else(|| fail("--targets needs a company")),
+                )
+            }
             _ => fail(&format!("unknown option {a}")),
         }
     }
@@ -75,6 +86,21 @@ fn main() {
     );
     if let Some(mv) = g.moves.get(at) {
         println!("played in the trace: {mv}");
+    }
+    if let Some(name) = &targets {
+        let rounds = horizon(&s, &bot.weights);
+        let c = sim::data::CORP_NAMES
+            .iter()
+            .position(|x| x == name)
+            .unwrap_or_else(|| fail(&format!("no company {name}")));
+        println!(
+            "{name}'s targets, best stop first (* routed), {:.1} rounds left:",
+            rounds
+        );
+        for x in explain(&s, c, 4, rounds) {
+            println!("  {x}");
+        }
+        return;
     }
     if show_plans {
         let rounds = horizon(&s, &bot.weights);

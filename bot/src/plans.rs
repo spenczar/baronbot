@@ -426,6 +426,60 @@ pub fn find(s: &State, c: usize, max_lays: usize, rounds: f64) -> Plans {
     out
 }
 
+/// Every stop the walk reached for company `c` at `s`, best first by what the stop is
+/// worth, as `find` ranks them, with its lays and terrain, and for each whether `find` routes
+/// it (the best `ROUTED`), the run once its lays are down, and the value `find` gives it:
+/// why a plan was kept or not.
+pub fn explain(s: &State, c: usize, max_lays: usize, rounds: f64) -> Vec<String> {
+    use sim::data::HEX_NAMES;
+    let k = &s.corps[c];
+    if !k.floated || !k.tok_hex[..k.ntokens as usize].iter().any(|&h| h != NONE) {
+        return vec!["no plans: not floated, or no token on the map".to_string()];
+    }
+    let now = run(s, c);
+    let mut targets = walk(s, c, max_lays.min(MAX_LAYS) as u8);
+    targets.sort_by_key(|t| (std::cmp::Reverse(t.stop), t.nlays, t.cost, t.hex));
+    targets
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let lays: Vec<String> = t.lays[..t.nlays as usize]
+                .iter()
+                .map(|l| {
+                    format!(
+                        "{} {}r{}",
+                        HEX_NAMES[l.hex as usize], TILES[l.tile as usize].name, l.rot
+                    )
+                })
+                .collect();
+            let routed = match planned(s, &t.lays[..t.nlays as usize]) {
+                None => "cannot be laid in order".to_string(),
+                Some(u) => {
+                    let ran = run(&u, c);
+                    let plan = Plan {
+                        nlays: t.nlays,
+                        lays: t.lays,
+                        target: t.hex,
+                        cost: t.cost,
+                        run: ran,
+                    };
+                    let finish = rounds_to_finish(&progress(s, &plan));
+                    let value = (ran - now) * (rounds - finish).max(0.0) - t.cost as f64;
+                    format!("runs {ran} for {now} now, value {value:.0}")
+                }
+            };
+            format!(
+                "{}{:4} stop {:3}: {} | terrain {} | {routed}",
+                if i < ROUTED { "*" } else { " " },
+                HEX_NAMES[t.hex as usize],
+                t.stop,
+                lays.join(", "),
+                t.cost,
+            )
+        })
+        .collect()
+}
+
 /// Every company's plans at a root.
 pub fn find_all(s: &State, max_lays: usize, rounds: f64) -> [Plans; NCORPS] {
     std::array::from_fn(|c| find(s, c, max_lays, rounds))
